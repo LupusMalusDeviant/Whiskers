@@ -28,7 +28,7 @@ services:
   #   checks the dump (complete, fingerprint of the current 17 data) and the server (PostgreSQL 18, no Whiskers tables
   #   yet), restores in one transaction, checks the migration history, and only then writes the marker.
   db-upgrade-guard:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -137,7 +137,7 @@ services:
     restart: "no"
 
   db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: whiskers-db
     environment:
       - POSTGRES_DB=${WHISKERS_DB_NAME:-whiskers}
