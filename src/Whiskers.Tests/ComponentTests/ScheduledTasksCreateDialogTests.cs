@@ -34,6 +34,7 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
     {
         Services.AddLogging();
         Services.AddLocalization();
+        Services.AddSingleton<Microsoft.Extensions.Localization.IStringLocalizer<SharedResource>, EchoLocalizer>();
         Services.AddMudServices();
         Services.AddSingleton<IKeyInterceptorService>(NullProxy<IKeyInterceptorService>.Create());
         var catalog = new CapabilityCatalog();
@@ -157,7 +158,8 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
 
         dialog.WaitForAssertion(() =>
         {
-            Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            var notice = Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            Assert.Contains("[create_scheduled_task]", notice.TextContent);
             Assert.Empty(dialog.FindAll("[data-test='create-role']"));
             Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
         }, TimeSpan.FromSeconds(10));
@@ -254,7 +256,8 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
 
         dialog.WaitForAssertion(() =>
         {
-            Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            var notice = Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            Assert.Contains("[execute_command]", notice.TextContent);
             Assert.Empty(dialog.FindAll("[data-test='create-role']"));
             Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
         }, TimeSpan.FromSeconds(10));
@@ -336,6 +339,15 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
     {
         public MutationPrincipal Resolve(string ownerId) =>
             new(MutationPrincipalKind.Human, ownerId, ownerId, McpPermissionLevels.Write);
+    }
+
+    /// <summary>Renders a text as its key followed by its arguments, so a test can see what a notice names.</summary>
+    private sealed class EchoLocalizer : Microsoft.Extensions.Localization.IStringLocalizer<SharedResource>
+    {
+        public Microsoft.Extensions.Localization.LocalizedString this[string name] => new(name, name);
+        public Microsoft.Extensions.Localization.LocalizedString this[string name, params object[] arguments] =>
+            new(name, arguments.Length == 0 ? name : $"{name} [{string.Join("|", arguments)}]");
+        public IEnumerable<Microsoft.Extensions.Localization.LocalizedString> GetAllStrings(bool includeParentCultures) => [];
     }
 
     /// <summary>Settings → MCP: the catalog levels, with the listed capabilities switched off.</summary>

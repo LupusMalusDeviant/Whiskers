@@ -527,6 +527,48 @@ public class AutomationMutationRunnerTests
         Assert.DoesNotContain("does not change this refusal", info);
     }
 
+    /// <summary>The gateway's own sentence for a switched-off capability, through the real gateway and executor: the
+    /// advice recognises it (whoever owns the task) and names Settings → MCP, never a sign-in or a takeover.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // an unverified owner: the switch is checked first, signing in would not help
+    public async Task A_switched_off_capability_is_named_in_the_notification_through_the_real_gateway(bool unverified)
+    {
+        var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
+        var gateway = new MutationGateway(new CapabilityCatalog(), AgentToolTestHelpers.Policy(store),
+            new AgentToolTestHelpers.NullMutationAudit(), [], NullLogger<MutationGateway>.Instance,
+            approvals: new ApprovalGate(new ApprovalStore(), store), overrides: new SwitchedOff("container.restart"),
+            targets: TestTargets.Resolver());
+        var f = Build(requireOwner: true, gateway: gateway);
+        f.Whitelist.Allowed.Add(Ops);
+        f.Roles.Map[Ops] = AppRole.Operator;
+        if (unverified) f.Accounts.Unverified.Add(Ops);
+        var notify = new FakeNotifications();
+        var executor = new TaskExecutor(new FakeDocker(), null!, null!, null!, null!, f.Runner,
+            NullLogger<TaskExecutor>.Instance, notify: notify);
+        var task = new ScheduledTaskEntity
+        {
+            TaskId = "t1", Name = "nightly", TaskType = ScheduledTaskType.ContainerRestart,
+            TargetId = "web-1", CreatedBy = OpsId, CreatedVia = OpsId,
+        };
+
+        var (success, _) = await executor.ExecuteAsync(task);
+
+        Assert.False(success);
+        var info = Assert.Single(notify.Events).ImageInfo;
+        Assert.Contains("is disabled in Settings → MCP", info);
+        Assert.Contains("switch the capability on in Settings → MCP", info);
+        Assert.DoesNotContain("signed in", info);
+    }
+
+    /// <summary>Settings → MCP with one capability switched off.</summary>
+    private sealed class SwitchedOff(string capabilityId) : ICapabilityOverrides
+    {
+        public CapabilityAvailability Resolve(Capability capability) =>
+            new(capability.Id != capabilityId, capability.RequiredLevel);
+        public CapabilityAvailability ResolveTool(string toolName, string codeLevel) => new(true, codeLevel);
+    }
+
     [Fact]
     public void The_owner_state_is_unknown_when_the_owner_store_cannot_be_read()
     {

@@ -666,7 +666,7 @@ public class TaskExecutor : ITaskExecutor
     /// gateway writes it (<c>'&lt;tool&gt;' is disabled in Settings → MCP.</c>). Matched as a whole, so a task or owner
     /// name that quotes the words cannot pass for it.</summary>
     private static readonly System.Text.RegularExpressions.Regex SwitchedOffReason = new(
-        @"^Refused: '[^'\r\n]+' is disabled in Settings → MCP\.$",
+        @"\ARefused: '[^'\r\n]+' is disabled in Settings → MCP\.\z",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
 
     /// <summary>What an admin can do about a refused run, from what refused it. A takeover is advised where it helps
