@@ -136,18 +136,19 @@ public sealed class ServerBudget : IServerBudget
                 // fleet listing — with it the dashboard — waited along with it although every server had 8 s.
                 return await running.WaitAsync(deadline);
             }
-            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !running.IsCompleted)
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
             {
-                // Abandoned, not finished: the request may still occupy the server and a connection, so it keeps its
-                // slot until it really ends. The caller gets the deadline's cancellation, as from an operation that
-                // honoured it.
+                // The caller gets the deadline's cancellation, as from an operation that honoured it. The operation is
+                // handed to Abandon whether or not it has ended meanwhile (it may have finished between the deadline
+                // and this line): its slot is given back exactly once, when it really ends, its late failure is
+                // observed and a late result is disposed — nobody else will ever see either.
                 releaseOnExit = false;
+                if (!running.IsCompleted) Interlocked.Increment(ref lanes.Abandoned);
                 _ = running.ContinueWith(t =>
                 {
-                    _ = t.Exception;   // observed: the late failure of an abandoned call is nobody's to rethrow
+                    Abandon(t);
                     Leave(lanes, gate, dedupe, background);
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                Interlocked.Increment(ref lanes.Abandoned);
                 throw;
             }
         }
@@ -167,6 +168,25 @@ public sealed class ServerBudget : IServerBudget
         {
             if (releaseOnExit) Leave(lanes, gate, dedupe, background);
         }
+    }
+
+    /// <summary>The end of an operation its caller stopped waiting for: a failure is observed (never rethrown, nobody
+    /// awaits it), a result that owns resources — a log stream, a response — is disposed, since the caller that would
+    /// have disposed it is gone.</summary>
+    internal static void Abandon<T>(Task<T> ended)
+    {
+        if (ended.IsFaulted) { _ = ended.Exception; return; }
+        if (!ended.IsCompletedSuccessfully) return;
+        try
+        {
+            switch (ended.Result)
+            {
+                case IDisposable disposable: disposable.Dispose(); break;
+                case IAsyncDisposable asyncDisposable: asyncDisposable.DisposeAsync().AsTask()
+                    .ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); break;
+            }
+        }
+        catch { /* disposing a result nobody holds must not fail the continuation */ }
     }
 
     /// <summary>Gives the slot back once the operation has ended.</summary>

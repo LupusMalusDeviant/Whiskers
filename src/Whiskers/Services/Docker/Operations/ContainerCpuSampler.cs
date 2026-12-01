@@ -26,7 +26,11 @@ internal sealed class ContainerCpuSampler
 
     /// <summary>The CPU share in percent of all online CPUs' worth (100 = one CPU busy), or <c>null</c> when there is
     /// no usable previous reading: the first one, one older than <see cref="MaxBaselineAge"/>, or counters that went
-    /// backwards (the container restarted). The reading always becomes the baseline for the next call.</summary>
+    /// backwards (the container restarted). The reading always becomes the baseline for the next call.
+    /// <para>A restart is seen only through counters that went backwards; the stats reading carries no start time. A
+    /// restarted container that used more CPU since its start than its predecessor in its whole life — possible only
+    /// within one reading interval, i.e. for a container that had just started before — gives one share that is too
+    /// low (the predecessor's total is subtracted), never one that is too high.</para></summary>
     public double? Percent(string key, long containerUsage, long systemUsage, int onlineCpus)
     {
         var now = _time.GetUtcNow();

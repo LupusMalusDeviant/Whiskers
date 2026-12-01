@@ -202,7 +202,7 @@
 28 Whiskers.Tests.EndpointCheckGatingTests
 198 Whiskers.Tests.EndpointCheckTests
 23 Whiskers.Tests.EnvMaskingTests
-11 Whiskers.Tests.FleetLatencyTests
+16 Whiskers.Tests.FleetLatencyTests
 8 Whiskers.Tests.FleetSnapshotCacheTests
 25 Whiskers.Tests.ForwardedHeadersConfigTests
 1 Whiskers.Tests.GeminiFactoryTests

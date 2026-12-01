@@ -183,31 +183,116 @@ public class FleetLatencyTests
     private static ServerSystemInfo Down(string id) =>
         new() { ServerId = id, IsReachable = false, Error = "Connection timed out" };
 
-    [Fact]
-    public void A_view_keeps_what_it_showed_for_a_server_lost_in_the_own_queue()
+    [Theory]
+    [InlineData(true)]    // the page shows a reading already
+    [InlineData(false)]   // the page shows nothing yet
+    public void A_server_lost_in_the_own_queue_keeps_the_fleet_cache_reading_with_its_current_age(bool shownBefore)
     {
-        var ages = new Dictionary<string, TimeSpan> { ["local"] = TimeSpan.FromSeconds(20) };
-        var shown = new Dictionary<string, ServerSystemInfo> { ["local"] = Reachable("local", "shown") };
+        var ages = new Dictionary<string, TimeSpan>();
+        var shown = new Dictionary<string, ServerSystemInfo>();
+        if (shownBefore) shown["local"] = Reachable("local", "shown");
+        var cached = new CachedServerInfo(Reachable("local", "cached"), DateTime.UtcNow, TimeSpan.FromSeconds(42));
+
+        var merged = ServerInfoView.Merge(new Dictionary<string, ServerSystemInfo> { ["local"] = Lost("local") },
+            shown, id => id == "local" ? cached : null, ages);
+
+        Assert.True(merged["local"].IsReachable);
+        Assert.Equal("cached", merged["local"].OperatingSystem);
+        Assert.Equal(TimeSpan.FromSeconds(42), ages["local"]);   // the age is disclosed, not frozen at "fresh"
+    }
+
+    [Fact]
+    public void An_observed_outage_is_not_turned_back_into_reachable_by_a_lost_probe()
+    {
+        // Codex review: success (cached) → failure (shown) → a probe lost in the queue restored the older success.
+        var ages = new Dictionary<string, TimeSpan>();
+        var shown = new Dictionary<string, ServerSystemInfo> { ["host"] = Down("host") };
+        var cached = new CachedServerInfo(Reachable("host", "older success"), DateTime.UtcNow, TimeSpan.FromMinutes(2));
+
+        var merged = ServerInfoView.Merge(new Dictionary<string, ServerSystemInfo> { ["host"] = Lost("host") },
+            shown, _ => cached, ages);
+
+        Assert.False(merged["host"].IsReachable);
+        Assert.Equal("Connection timed out", merged["host"].Error);
+        Assert.False(ages.ContainsKey("host"));
+    }
+
+    [Fact]
+    public void A_reading_kept_past_the_fleet_cache_expiry_is_not_shown_as_current()
+    {
+        // The page showed a success, the cache has dropped it (older than ten minutes): no reading is kept alive.
+        var ages = new Dictionary<string, TimeSpan> { ["local"] = TimeSpan.FromSeconds(5) };
+        var shown = new Dictionary<string, ServerSystemInfo> { ["local"] = Reachable("local", "stale") };
 
         var merged = ServerInfoView.Merge(new Dictionary<string, ServerSystemInfo> { ["local"] = Lost("local") },
             shown, _ => null, ages);
 
-        Assert.True(merged["local"].IsReachable);
-        Assert.Equal("shown", merged["local"].OperatingSystem);
-        Assert.Equal(TimeSpan.FromSeconds(20), ages["local"]);   // its disclosed age stays
+        Assert.False(merged["local"].IsReachable);
+        Assert.True(merged["local"].LostInOwnQueue);
+        Assert.False(ages.ContainsKey("local"));
+    }
+
+    // ---- Codex review round 1: abandoned results, the daemon's own share for a first reading ----
+
+    private sealed class Owned : IDisposable, IAsyncDisposable
+    {
+        public int Disposed;
+        public void Dispose() => Disposed++;
+        public ValueTask DisposeAsync() { Disposed++; return ValueTask.CompletedTask; }
     }
 
     [Fact]
-    public void Without_a_shown_reading_the_view_takes_the_fleet_cache_with_its_age()
+    public async Task A_result_that_arrives_after_its_caller_gave_up_is_disposed_and_its_slot_freed_once()
     {
-        var ages = new Dictionary<string, TimeSpan>();
-        var cached = new CachedServerInfo(Reachable("local", "cached"), DateTime.UtcNow, TimeSpan.FromSeconds(42));
+        var budget = Budget(interactive: 2);
+        var late = new TaskCompletionSource<Owned>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
-        var merged = ServerInfoView.Merge(new Dictionary<string, ServerSystemInfo> { ["local"] = Lost("local") },
-            new Dictionary<string, ServerSystemInfo>(), id => id == "local" ? cached : null, ages);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            budget.RunAsync("host", () => late.Task, deadline: deadline.Token));
+        var stream = new Owned();
+        late.SetResult(stream);
 
-        Assert.Equal("cached", merged["local"].OperatingSystem);
-        Assert.Equal(TimeSpan.FromSeconds(42), ages["local"]);
+        await WaitUntil(() => budget.Snapshot("host").InteractiveInFlight == 0);
+        Assert.Equal(1, stream.Disposed);
+        // Exactly one release: both slots are free, a third call would not fit.
+        Assert.Equal(1, await budget.RunAsync("host", () => Task.FromResult(1)));
+        Assert.Equal(0, budget.Snapshot("host").InteractiveInFlight);
+    }
+
+    [Fact]
+    public void An_abandoned_operation_is_observed_whatever_it_ended_with()
+    {
+        var failed = Task.FromException<int>(new System.Net.Sockets.SocketException(110));
+        ServerBudget.Abandon(failed);   // does not throw, observes
+        Assert.True(failed.IsFaulted);
+
+        var owned = new Owned();
+        ServerBudget.Abandon(Task.FromResult(owned));
+        Assert.Equal(1, owned.Disposed);
+
+        ServerBudget.Abandon(Task.FromCanceled<Owned>(new CancellationToken(canceled: true)));
+        ServerBudget.Abandon(Task.FromResult<object?>(null));
+    }
+
+    [Fact]
+    public void The_daemons_own_share_is_read_from_its_two_samples_and_a_one_shot_reading_has_none()
+    {
+        var twoSamples = new DockerStatsResponse
+        {
+            CpuStats = new CpuStatsDto { CpuUsage = new CpuUsageDto { TotalUsage = 1_500 }, SystemCpuUsage = 12_000, OnlineCpus = 4 },
+            PrecpuStats = new CpuStatsDto { CpuUsage = new CpuUsageDto { TotalUsage = 1_000 }, SystemCpuUsage = 10_000, OnlineCpus = 4 },
+        };
+        Assert.Equal(100.0, ContainerOperations.DaemonCpuPercent(twoSamples)!.Value, precision: 6);
+
+        var oneShot = new DockerStatsResponse
+        {
+            CpuStats = twoSamples.CpuStats,
+            PrecpuStats = new CpuStatsDto { CpuUsage = new CpuUsageDto(), SystemCpuUsage = 0 },
+        };
+        Assert.Null(ContainerOperations.DaemonCpuPercent(oneShot));
+        Assert.False(ContainerOperations.TwoSampleStatsParameters.OneShot);
+        Assert.False(ContainerOperations.TwoSampleStatsParameters.Stream);
     }
 
     [Fact]

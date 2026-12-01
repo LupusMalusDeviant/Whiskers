@@ -4,16 +4,18 @@ namespace Whiskers.Services.Observability;
 
 /// <summary>
 /// What a page shows per server after a fresh fleet probe. A server whose probe ran out of time in Whiskers' own
-/// queue (<see cref="ServerSystemInfo.LostInOwnQueue"/>) was not judged: the page keeps what it last knew of it — the
-/// reading it already shows, else the fleet cache with its age — instead of calling it unreachable. Every other
-/// result, reachable or not, replaces what was shown.
+/// queue (<see cref="ServerSystemInfo.LostInOwnQueue"/>) was not judged by it, so the page keeps the latest verdict it
+/// has: a failure it already shows stays (a lost probe must not turn an observed outage back into "reachable"); a
+/// success comes from the fleet cache, which every successful probe refreshes, with its age and its ten-minute expiry
+/// (a reading kept on a page must neither look fresh nor live on indefinitely). With neither, the lost probe is shown
+/// as it is. Every other result, reachable or not, replaces what was shown and has no age.
 /// </summary>
 public static class ServerInfoView
 {
     /// <param name="probed">The fresh probe, per server id.</param>
     /// <param name="shown">What the page shows now.</param>
-    /// <param name="cached">The fleet cache's last reading of a server, or null.</param>
-    /// <param name="ages">The ages the page discloses, per server id: cleared for fresh readings, set for cached ones.</param>
+    /// <param name="cached">The fleet cache's last reading of a server (null once it is older than its expiry).</param>
+    /// <param name="ages">The ages the page discloses, per server id: removed for fresh readings, set for cached ones.</param>
     public static Dictionary<string, ServerSystemInfo> Merge(IReadOnlyDictionary<string, ServerSystemInfo> probed,
         IReadOnlyDictionary<string, ServerSystemInfo> shown, Func<string, CachedServerInfo?> cached,
         IDictionary<string, TimeSpan> ages)
@@ -23,9 +25,9 @@ public static class ServerInfoView
         {
             if (info.LostInOwnQueue)
             {
-                if (shown.TryGetValue(id, out var current) && current.IsReachable)
+                if (shown.TryGetValue(id, out var current) && !current.IsReachable)
                 {
-                    result[id] = current;   // its age, if any, stays as it was
+                    result[id] = current;   // the latest verdict is a failure: it stands
                     continue;
                 }
                 if (cached(id) is { Info.IsReachable: true } snapshot)
