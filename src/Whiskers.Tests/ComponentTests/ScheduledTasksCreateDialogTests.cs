@@ -22,7 +22,7 @@ namespace Whiskers.Tests.ComponentTests;
 /// and the safe default policy. A refused create stays in the dialog with its reason and the entries (a snackbar alone
 /// looked like a saved task); only a command whose code the guardrail cannot see gets the hint about it; what a task
 /// type needs (a role, keeping backups, a switched-off capability) is said before the click.
-/// The test host has no resource assembly, so texts render as their keys.</summary>
+/// Texts render as their key followed by their arguments ("key [a|b]"), so a notice can be checked for what it names.</summary>
 public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
 {
     private readonly Scheduler _scheduler = new();
@@ -245,10 +245,13 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         }, TimeSpan.FromSeconds(10));
     }
 
-    [Fact]
-    public async Task A_switched_off_capability_is_named_instead_of_a_role()
+    [Theory]
+    [InlineData(AppRole.Admin)]
+    [InlineData(AppRole.Operator)]   // a custom command needs Admin: the switch is named, not the role as well
+    public async Task A_switched_off_capability_is_named_instead_of_a_role(AppRole role)
     {
         _overrides.Disabled.Add("host.exec");
+        _user.Role = role;
         var dialog = await OpenDialog();
         await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
         await Type(dialog, "ScheduledTasksView_Field_Name", "Disk usage");

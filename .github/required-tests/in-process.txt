@@ -164,7 +164,7 @@
 1 Whiskers.Tests.ComponentTests.NavMenuVersionTests
 3 Whiskers.Tests.ComponentTests.QuietHoursPanelTests
 1 Whiskers.Tests.ComponentTests.RegistriesPanelRefusalTests
-17 Whiskers.Tests.ComponentTests.ScheduledTasksCreateDialogTests
+18 Whiskers.Tests.ComponentTests.ScheduledTasksCreateDialogTests
 14 Whiskers.Tests.ComponentTests.ScheduledTasksTakeoverTests
 13 Whiskers.Tests.ComponentTests.ServersKubeconfigSaveTests
 6 Whiskers.Tests.ComponentTests.UiCreatedResourceAuditTests

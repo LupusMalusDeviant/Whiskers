@@ -113,7 +113,7 @@ public class AutomationMutationRunnerTests
     /// automation run shares its trigger checks); <paramref name="policy"/> and <paramref name="trail"/> are then unused.</param>
     internal static Fixture Build(bool requireOwner = false, GuardrailPolicy? policy = null,
         Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? trail = null, IMutationGateway? gateway = null,
-        Microsoft.Extensions.Logging.ILogger<AutomationMutationRunner>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<AutomationMutationRunner>? logger = null, ICapabilityOverrides? overrides = null)
     {
         var roles = new Roles();
         var whitelist = new Whitelist();
@@ -130,7 +130,7 @@ public class AutomationMutationRunnerTests
                 targets: TestTargets.Resolver());
         var runner = new AutomationMutationRunner(gateway, new CapabilityCatalog(),
             new AutomationOwnerResolver(roles, whitelist, keys, accounts), new StaticOptionsMonitor<AutomationOptions>(options),
-            logger: logger);
+            overrides: overrides, logger: logger);
         return new Fixture(runner, audit, roles, whitelist, keys, options, approvals, accounts);
     }
 
@@ -528,18 +528,21 @@ public class AutomationMutationRunnerTests
     }
 
     /// <summary>The gateway's own sentence for a switched-off capability, through the real gateway and executor: the
-    /// advice recognises it (whoever owns the task) and names Settings → MCP, never a sign-in or a takeover.</summary>
+    /// advice recognises it (whoever owns the task) and names Settings → MCP, never a sign-in or a takeover. The runner
+    /// sees the same Settings → MCP as the gateway (as in production), and a switch is no lost authority: the task stays
+    /// on.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]   // an unverified owner: the switch is checked first, signing in would not help
     public async Task A_switched_off_capability_is_named_in_the_notification_through_the_real_gateway(bool unverified)
     {
         var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
+        var switchedOff = new SwitchedOff("container.restart");
         var gateway = new MutationGateway(new CapabilityCatalog(), AgentToolTestHelpers.Policy(store),
             new AgentToolTestHelpers.NullMutationAudit(), [], NullLogger<MutationGateway>.Instance,
-            approvals: new ApprovalGate(new ApprovalStore(), store), overrides: new SwitchedOff("container.restart"),
+            approvals: new ApprovalGate(new ApprovalStore(), store), overrides: switchedOff,
             targets: TestTargets.Resolver());
-        var f = Build(requireOwner: true, gateway: gateway);
+        var f = Build(requireOwner: true, gateway: gateway, overrides: switchedOff);
         f.Whitelist.Allowed.Add(Ops);
         f.Roles.Map[Ops] = AppRole.Operator;
         if (unverified) f.Accounts.Unverified.Add(Ops);
@@ -549,13 +552,16 @@ public class AutomationMutationRunnerTests
         var task = new ScheduledTaskEntity
         {
             TaskId = "t1", Name = "nightly", TaskType = ScheduledTaskType.ContainerRestart,
-            TargetId = "web-1", CreatedBy = OpsId, CreatedVia = OpsId,
+            TargetId = "web-1", CreatedBy = OpsId, CreatedVia = OpsId, Enabled = true,
         };
 
         var (success, _) = await executor.ExecuteAsync(task);
 
         Assert.False(success);
+        Assert.True(task.Enabled);
+        Assert.Null(f.Runner.LostAuthority(TaskExecutor.ActorOf(task), "container.restart"));
         var info = Assert.Single(notify.Events).ImageInfo;
+        Assert.DoesNotContain("Suspended", info);
         Assert.Contains("is disabled in Settings → MCP", info);
         Assert.Contains("switch the capability on in Settings → MCP", info);
         Assert.DoesNotContain("signed in", info);
