@@ -23,8 +23,9 @@ the code. A third is known from reading the code only:
 2. **The runs of the four live tasks are all refused** (verified in the live alerts on 1 December 2026). Three call a
    script and one builds a value at run time (`$(…)`). Contract 0022 makes the three script tasks runnable once
    their scripts are listed. Listing them needs a second Admin while `RequireSecondApprover` is on (0022 D-1).
-3. **A task's name is matched against the policy's patterns** (from reading the code, not tested yet). The policy
-   patterns apply to every argument (`BuiltInGuardrailRules.cs:186-203`). A task named "Whiskers Backup" therefore
+3. **A task's name is matched against the policy's patterns** (verified: `ScheduledTasksCreateDialogTests`, a Cleanup
+   task named "Whiskers cleanup" is refused as a protected resource). The policy
+   patterns apply to every argument (`BuiltInGuardrailRules.cs:191-208`). A task named "Whiskers Backup" therefore
    hits `whiskers*` and is refused for everyone, an Admin included. The control plane's own names already skip the
    task's name (`ControlPlaneResources.NamesApplyTo`); the policy's patterns do not.
 

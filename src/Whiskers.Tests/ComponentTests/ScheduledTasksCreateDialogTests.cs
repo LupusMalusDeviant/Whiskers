@@ -18,15 +18,16 @@ using Whiskers.Services.ServerConfig;
 
 namespace Whiskers.Tests.ComponentTests;
 
-/// <summary>The create dialog of Scheduled tasks, through the real gateway with the safe default policy. A refused
-/// create stays in the dialog with its reason (a snackbar alone looked like a saved task), a command whose code the
-/// guardrail cannot see says why, and a task type above the person's role says so before the click.
+/// <summary>The create dialog of Scheduled tasks, through the real gateway (with the scheduler's requirement resolver)
+/// and the safe default policy. A refused create stays in the dialog with its reason and the entries (a snackbar alone
+/// looked like a saved task); only a command whose code the guardrail cannot see gets the hint about it; what a task
+/// type needs (a role, keeping backups, a switched-off capability) is said before the click.
 /// The test host has no resource assembly, so texts render as their keys.</summary>
 public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
 {
     private readonly Scheduler _scheduler = new();
+    private readonly Overrides _overrides = new();
     private IRenderedComponent<MudPopoverProvider>? _popovers;
-    private readonly AgentToolTestHelpers.NullMutationAudit _audit = new();
     private readonly ServersPauseResumeRoleTests.MutableUser _user = new(AppRole.Admin);
 
     public ScheduledTasksCreateDialogTests()
@@ -37,6 +38,7 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         Services.AddSingleton<IKeyInterceptorService>(NullProxy<IKeyInterceptorService>.Create());
         var catalog = new CapabilityCatalog();
         Services.AddSingleton<ICapabilityCatalog>(catalog);
+        Services.AddSingleton<ICapabilityOverrides>(_overrides);
         Services.AddSingleton<IEffectiveRequirementResolver>(sp => new SchedulerRequirementResolver(catalog, sp));
         Services.AddSingleton<ISchedulerService>(_scheduler);
         Services.AddSingleton<IDockerService>(new FakeDocker());
@@ -45,14 +47,17 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         Services.AddSingleton<ICurrentUserService>(_user);
         Services.AddSingleton<IAutomationOwnerResolver>(new Owners());
         var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
-        var gateway = new MutationGateway(catalog, AgentToolTestHelpers.Policy(store), _audit, [],
+        var gatewayServices = new ServiceCollection()
+            .AddSingleton<ISchedulerService>(_scheduler)
+            .AddSingleton<ICapabilityOverrides>(_overrides)
+            .AddSingleton<IServerConfigService>(new FakeServerConfig(
+                new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true }))
+            .BuildServiceProvider();
+        var gateway = new MutationGateway(catalog, AgentToolTestHelpers.Policy(store), new AgentToolTestHelpers.NullMutationAudit(), [],
             NullLogger<MutationGateway>.Instance, approvals: new ApprovalGate(new ApprovalStore(), store),
+            requirements: new SchedulerRequirementResolver(catalog, gatewayServices),
             // The create acts on a new record the gateway resolves (contract 0012).
-            targets: new MutationTargetResolver(new ServiceCollection()
-                .AddSingleton<ISchedulerService>(_scheduler)
-                .AddSingleton<IServerConfigService>(new FakeServerConfig(
-                    new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true }))
-                .BuildServiceProvider()));
+            targets: new MutationTargetResolver(gatewayServices));
         Services.AddSingleton<IUiMutationRunner>(new UiMutationRunner(gateway, catalog, _user));
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
@@ -62,14 +67,14 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
     async Task IAsyncLifetime.DisposeAsync() => await DisposeAsync();
 
     [Fact]
-    public async Task A_refused_script_task_stays_in_the_dialog_with_its_reason_and_is_not_saved()
+    public async Task A_refused_script_task_stays_in_the_dialog_with_its_reason_and_entries_and_is_not_saved()
     {
-        var (page, dialog) = await OpenDialog();
+        var dialog = await OpenDialog();
         await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
         await Type(dialog, "ScheduledTasksView_Field_Name", "DB dump");
         await Type(dialog, "ScheduledTasksView_Field_Command", "/usr/local/sbin/db-dump.sh");
 
-        await Retrying(() => CreateButton(dialog)!.ClickAsync(new MouseEventArgs()));
+        await Create(dialog);
 
         dialog.WaitForAssertion(() =>
         {
@@ -79,52 +84,103 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
             Assert.Contains("ScheduledTasksView_Dialog_UnanalysableHint", refusal.TextContent);
         }, TimeSpan.FromSeconds(10));
         Assert.Empty(_scheduler.Created);
-        Assert.NotNull(CreateButton(dialog));   // still open, entries kept
-        _ = page;
+        Assert.Equal("DB dump", Input(dialog, "ScheduledTasksView_Field_Name").GetAttribute("value"));
+        Assert.Equal("/usr/local/sbin/db-dump.sh", Input(dialog, "ScheduledTasksView_Field_Command").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task A_refusal_for_a_named_resource_shows_no_hint_about_unreadable_commands()
+    {
+        // The safe default protects whiskers*; the policy's patterns apply to every argument, the task's name included
+        // (contract 0024 D2 is a draft: this is today's behaviour).
+        var dialog = await OpenDialog();
+        await PickType(dialog, "ScheduledTasksView_TaskType_Cleanup");
+        await Type(dialog, "ScheduledTasksView_Field_Name", "Whiskers cleanup");
+
+        await Create(dialog);
+
+        dialog.WaitForAssertion(() =>
+        {
+            var refusal = dialog.Find("[data-test='create-refusal']");
+            Assert.Contains("is a protected resource", refusal.TextContent);
+            Assert.DoesNotContain("ScheduledTasksView_Dialog_UnanalysableHint", refusal.TextContent);
+        }, TimeSpan.FromSeconds(10));
+        Assert.Empty(_scheduler.Created);
+    }
+
+    [Fact]
+    public async Task A_refusal_disappears_when_the_task_type_changes()
+    {
+        var dialog = await OpenDialog();
+        await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
+        await Type(dialog, "ScheduledTasksView_Field_Name", "DB dump");
+        await Type(dialog, "ScheduledTasksView_Field_Command", "/usr/local/sbin/db-dump.sh");
+        await Create(dialog);
+        dialog.WaitForAssertion(() => Assert.Single(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
+
+        await PickType(dialog, "ScheduledTasksView_TaskType_Cleanup");
+
+        dialog.WaitForAssertion(() => Assert.Empty(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
     }
 
     [Fact]
     public async Task A_plain_command_is_saved_and_shows_no_refusal()
     {
-        var (_, dialog) = await OpenDialog();
+        var dialog = await OpenDialog();
         await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
         await Type(dialog, "ScheduledTasksView_Field_Name", "Disk usage");
         await Type(dialog, "ScheduledTasksView_Field_Command", "df -h");
 
-        await Retrying(() => CreateButton(dialog)!.ClickAsync(new MouseEventArgs()));
+        await Create(dialog);
 
         dialog.WaitForAssertion(() => Assert.Single(_scheduler.Created), TimeSpan.FromSeconds(10));
         Assert.Empty(dialog.FindAll("[data-test='create-refusal']"));
     }
 
+    /// <summary>Every field the type needs is filled, so only what the type needs keeps Create disabled.</summary>
     [Theory]
-    [InlineData("ScheduledTasksView_TaskType_DbBackup", true)]
-    [InlineData("ScheduledTasksView_TaskType_CustomCommand", true)]
-    [InlineData("ScheduledTasksView_TaskType_SelfBackup", true)]
-    [InlineData("ScheduledTasksView_TaskType_ContainerRestart", false)]
-    public async Task An_operator_learns_before_the_click_which_types_need_an_admin(string type, bool needsAdmin)
+    [InlineData("ScheduledTasksView_TaskType_Cleanup", null, null, false, null)]
+    [InlineData("ScheduledTasksView_TaskType_VolumeBackup", "ScheduledTasksView_Field_VolumeName", "0", false, null)]
+    [InlineData("ScheduledTasksView_TaskType_VolumeBackup", "ScheduledTasksView_Field_VolumeName", "7", true, "ScheduledTasksView_Dialog_RetentionNeedsRole")]
+    [InlineData("ScheduledTasksView_TaskType_CustomCommand", "ScheduledTasksView_Field_Command", null, true, "ScheduledTasksView_Dialog_NeedsRole")]
+    [InlineData("ScheduledTasksView_TaskType_SelfBackup", null, null, true, "ScheduledTasksView_Dialog_NeedsRole")]
+    public async Task An_operator_learns_before_the_click_what_a_type_needs(string type, string? targetField, string? maxBackups,
+        bool blocked, string? notice)
     {
         _user.Role = AppRole.Operator;
-        var (_, dialog) = await OpenDialog();
+        var dialog = await OpenDialog();
         await PickType(dialog, type);
+        await Type(dialog, "ScheduledTasksView_Field_Name", "nightly");
+        if (targetField is not null) await Type(dialog, targetField, targetField.EndsWith("Command") ? "df -h" : "data");
+        if (maxBackups is not null) await Type(dialog, "ScheduledTasksView_Field_MaxBackups", maxBackups);
 
         dialog.WaitForAssertion(() =>
-            Assert.Equal(needsAdmin, dialog.FindAll("[data-test='create-role']").Count == 1), TimeSpan.FromSeconds(10));
-        if (needsAdmin) Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
+        {
+            Assert.Equal(blocked, CreateButton(dialog)!.HasAttribute("disabled"));
+            var shown = dialog.FindAll("[data-test='create-role']");
+            if (notice is null) Assert.Empty(shown);
+            else Assert.Contains(notice, Assert.Single(shown).TextContent);
+        }, TimeSpan.FromSeconds(10));
     }
 
-    [Theory]
-    [InlineData("/usr/local/sbin/burgcloud-db-dump.sh", true)]
-    [InlineData("bash -c \"$X\"", true)]
-    [InlineData("docker exec gitlab gitlab-backup create BACKUP=$(date +%F)", true)]
-    [InlineData("df -h", false)]
-    [InlineData("docker system prune -f", true)]   // the dialog's old placeholder: the guardrail cannot check it either
-    [InlineData("uptime", false)]
-    [InlineData("", false)]
-    public void Unanalysable_commands_are_told_apart(string command, bool expected) =>
-        Assert.Equal(expected, ScheduledTasksView.IsUnanalysable(command));
+    [Fact]
+    public async Task A_switched_off_capability_is_named_instead_of_a_role()
+    {
+        _overrides.Disabled.Add("host.exec");
+        var dialog = await OpenDialog();
+        await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
+        await Type(dialog, "ScheduledTasksView_Field_Name", "Disk usage");
+        await Type(dialog, "ScheduledTasksView_Field_Command", "df -h");
 
-    private async Task<(IRenderedComponent<ScheduledTasksView> Page, IRenderedComponent<MudDialogProvider> Dialog)> OpenDialog()
+        dialog.WaitForAssertion(() =>
+        {
+            Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            Assert.Empty(dialog.FindAll("[data-test='create-role']"));
+            Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
+        }, TimeSpan.FromSeconds(10));
+    }
+
+    private async Task<IRenderedComponent<MudDialogProvider>> OpenDialog()
     {
         _popovers = Render<MudPopoverProvider>();
         var provider = Render<MudDialogProvider>();
@@ -132,11 +188,14 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         await Retrying(() => page.FindAll("button").First(b => b.TextContent.Contains("ScheduledTasksView_Button_CreateTask"))
             .ClickAsync(new MouseEventArgs()));
         provider.WaitForAssertion(() => Assert.NotNull(CreateButton(provider)), TimeSpan.FromSeconds(10));
-        return (page, provider);
+        return provider;
     }
 
     private static AngleSharp.Dom.IElement? CreateButton(IRenderedComponent<MudDialogProvider> dialog) =>
         dialog.FindAll("button").LastOrDefault(b => b.TextContent.Trim() == "ScheduledTasksView_Button_Create");
+
+    private static Task Create(IRenderedComponent<MudDialogProvider> dialog) =>
+        Retrying(() => CreateButton(dialog)!.ClickAsync(new MouseEventArgs()));
 
     /// <summary>Opens the task-type select and picks the item with this text.</summary>
     private async Task PickType(IRenderedComponent<MudDialogProvider> dialog, string itemText)
@@ -152,11 +211,14 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
             .ClickAsync(new MouseEventArgs()));
     }
 
-    /// <summary>Types into the text field whose label is <paramref name="label"/>.</summary>
-    private static async Task Type(IRenderedComponent<MudDialogProvider> dialog, string label, string value) =>
-        await Retrying(() => dialog.FindAll(".mud-input-control")
+    private static AngleSharp.Dom.IElement Input(IRenderedComponent<MudDialogProvider> dialog, string label) =>
+        dialog.FindAll(".mud-input-control")
             .First(c => c.TextContent.Contains(label) && c.QuerySelector("input") is not null)
-            .QuerySelector("input")!.InputAsync(new ChangeEventArgs { Value = value }));
+            .QuerySelector("input")!;
+
+    /// <summary>Types into the field whose label is <paramref name="label"/>.</summary>
+    private static async Task Type(IRenderedComponent<MudDialogProvider> dialog, string label, string value) =>
+        await Retrying(() => Input(dialog, label).InputAsync(new ChangeEventArgs { Value = value }));
 
     private static async Task Retrying(Func<Task> fire)
     {
@@ -190,5 +252,14 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
     {
         public MutationPrincipal Resolve(string ownerId) =>
             new(MutationPrincipalKind.Human, ownerId, ownerId, McpPermissionLevels.Write);
+    }
+
+    /// <summary>Settings → MCP: the catalog levels, with the listed capabilities switched off.</summary>
+    private sealed class Overrides : ICapabilityOverrides
+    {
+        public HashSet<string> Disabled { get; } = new(StringComparer.Ordinal);
+        public CapabilityAvailability Resolve(Capability capability) =>
+            new(!Disabled.Contains(capability.Id), capability.RequiredLevel);
+        public CapabilityAvailability ResolveTool(string toolName, string codeLevel) => new(true, codeLevel);
     }
 }

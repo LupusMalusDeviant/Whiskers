@@ -498,6 +498,43 @@ public class AutomationMutationRunnerTests
         Assert.Equal("automation_refused", Assert.Single(notify.Events).EventType);
         Assert.Equal(NotificationThrottleSubjects.Task(task.Id), notify.Events[0].ThrottleSubject);   // contract 0017, G2
         Assert.Null(f.Runner.LostAuthority(Task1, "container.restart"));
+        // The advice is the one that helps: the owner signing in, or a takeover — not "a takeover changes nothing".
+        Assert.Contains("signed in once", notify.Events[0].ImageInfo);
+        Assert.DoesNotContain("does not change this refusal", notify.Events[0].ImageInfo);
+    }
+
+    [Fact]
+    public async Task A_key_owned_task_refused_by_the_agents_rules_is_told_that_a_takeover_lifts_them()
+    {
+        // SafeDefault: an item owned by a key keeps the key's rules, and a write needs a confirmation nobody can give.
+        var f = Build();
+        f.Keys.Data.ApiKeys.Add(new McpApiKeyConfig { Id = "k1", Name = "ci", PermissionLevel = "admin" });
+        var notify = new FakeNotifications();
+        var executor = new TaskExecutor(new FakeDocker(), null!, null!, null!, null!, f.Runner,
+            NullLogger<TaskExecutor>.Instance, notify: notify);
+        var task = new ScheduledTaskEntity
+        {
+            TaskId = "t2", Name = "ci", TaskType = ScheduledTaskType.ContainerRestart,
+            TargetId = "web-1", CreatedBy = "key:k1", CreatedVia = "key:k1",
+        };
+
+        var (success, _) = await executor.ExecuteAsync(task);
+
+        Assert.False(success);
+        var info = Assert.Single(notify.Events).ImageInfo;
+        Assert.Contains("rules of the agent or key", info);
+        Assert.Contains("take it over", info);
+        Assert.DoesNotContain("does not change this refusal", info);
+    }
+
+    [Fact]
+    public async Task The_owner_state_is_unknown_when_the_owner_store_cannot_be_read()
+    {
+        var f = WithOperator(requireOwner: true);
+        f.Accounts.Unreadable = true;
+
+        Assert.Null(f.Runner.OwnerStateOf(Task1));
+        Assert.Equal(OwnerState.Active, f.Runner.OwnerStateOf(new AutomationActor("task:t0", "Scheduled task 'old'", null)));
     }
 
     [Theory]

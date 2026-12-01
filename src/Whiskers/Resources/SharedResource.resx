@@ -5007,7 +5007,13 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
     <value>The task was not saved.</value>
   </data>
   <data name="ScheduledTasksView_Dialog_UnanalysableHint" xml:space="preserve">
-    <value>Whiskers cannot see what this command runs (a script, an interpreter or something built at run time), so it cannot check it for protected resources. While anything is protected, such a command is refused when it is saved and on every scheduled run. Write the steps as plain commands instead.</value>
+    <value>Whiskers cannot see what this command runs (a script, an interpreter or something built at run time), so it cannot check it for protected resources, and a new task with it cannot be saved while anything is protected. Write the steps as plain commands. A script listed under Guardrails → Trusted scripts is checked when it runs, but a new task that calls one cannot be saved yet either.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_RetentionNeedsRole" xml:space="preserve">
+    <value>Keeping backups (Max backups above 0) deletes older ones and needs the {0} role. With 0, no backup is deleted and your role is enough.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_CapabilityDisabled" xml:space="preserve">
+    <value>This task type is switched off in Settings → MCP; nobody can create it right now.</value>
   </data>
   <data name="GuardrailsView_FailClosed_Reason" xml:space="preserve">
     <value>Reason: {0}</value>

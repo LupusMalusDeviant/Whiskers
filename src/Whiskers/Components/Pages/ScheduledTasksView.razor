@@ -288,13 +288,25 @@ else
 
             @if (_formType is ScheduledTaskType.DbBackup or ScheduledTaskType.VolumeBackup or ScheduledTaskType.SelfBackup)
             {
-                <MudNumericField T="int" @bind-Value="_formMaxBackups" Label="@L["ScheduledTasksView_Field_MaxBackups"]"
+                <MudNumericField T="int" @bind-Value="_formMaxBackups" Immediate="true" Label="@L["ScheduledTasksView_Field_MaxBackups"]"
                                  Variant="Variant.Outlined" Min="0" Max="100" />
             }
 
-            @* The role this task type needs (its retention included), known before the click: the gateway holds the
-               create to the same resolver (R1-05). *@
-            @if (_role < CreateRole)
+            @* What this task type needs, known before the click: the gateway holds the create to the same resolver
+               (R1-05). A switched-off capability is named as such, not as a role. *@
+            @if (FormCapabilityDisabled)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-test="create-disabled">
+                    @L["ScheduledTasksView_Dialog_CapabilityDisabled"]
+                </MudAlert>
+            }
+            else if (CreateRole > _role && CreateRoleWithoutRetention <= _role)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-test="create-role">
+                    @L["ScheduledTasksView_Dialog_RetentionNeedsRole", CreateRole]
+                </MudAlert>
+            }
+            else if (CreateRole > _role)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-test="create-role">
                     @L["ScheduledTasksView_Dialog_NeedsRole", CreateRole, _role]
@@ -315,7 +327,7 @@ else
         <DialogActions>
             <MudButton OnClick="@(() => _showDialog = false)">@L["ScheduledTasksView_Button_Cancel"]</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateTask"
-                       Disabled="@(!CanCreate || _role < CreateRole)">@L["ScheduledTasksView_Button_Create"]</MudButton>
+                       Disabled="@(!CanCreate || _role < CreateRole || FormCapabilityDisabled)">@L["ScheduledTasksView_Button_Create"]</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -344,12 +356,41 @@ else
     /// <summary>The role the form's task needs, shown before the click: the same resolver answer as "Run now" for a
     /// task of this type and retention, which is also what the gateway holds <c>scheduler.create</c> to (R1-05).
     /// Display only: the click is still checked by <c>RequireAsync</c> and decided by the gateway.</summary>
-    private AppRole CreateRole => RunNowRole(new Whiskers.Models.ScheduledTaskEntity
+    private AppRole CreateRole => RunNowRole(FormTask(_formMaxBackups));
+
+    /// <summary>The same without retention (Max backups 0): what is left when keeping backups is what needs more.</summary>
+    private AppRole CreateRoleWithoutRetention => RunNowRole(FormTask(0));
+
+    /// <summary>The form as a task, for the resolver: its type and retention.</summary>
+    private Whiskers.Models.ScheduledTaskEntity FormTask(int maxBackups) => new()
     {
         TaskType = _formType,
-        Config = _formMaxBackups > 0 ? System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
-            { ["maxBackups"] = _formMaxBackups.ToString() }) : null,
-    });
+        Config = maxBackups > 0 ? System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            { ["maxBackups"] = maxBackups.ToString() }) : null,
+    };
+
+    /// <summary>A capability the form's task performs is switched off in Settings → MCP: nobody can create it, so the
+    /// dialog says that instead of naming a role.</summary>
+    private bool FormCapabilityDisabled
+    {
+        get
+        {
+            if (Requirements is not Whiskers.Services.Mutations.SchedulerRequirementResolver scheduler) return false;
+            try
+            {
+                _ = scheduler.LevelToRun(FormTask(_formMaxBackups));
+                return false;
+            }
+            catch (Whiskers.Services.Mutations.CapabilityDisabledException)
+            {
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;   // RunNowRole holds anything else to Admin
+            }
+        }
+    }
 
     private bool IsMine(string? ownerId) =>
         !string.IsNullOrWhiteSpace(_email) && string.Equals(ownerId, PrincipalIds.User(_email), StringComparison.Ordinal);
@@ -441,7 +482,7 @@ else
     private void OnTaskTypeChanged(ScheduledTaskType type)
     {
         // A target picked for the previous type (e.g. a container name) is meaningless for the new one.
-        if (type != _formType) { _formTargetId = ""; _formCommand = ""; }
+        if (type != _formType) { _formTargetId = ""; _formCommand = ""; ClearRefusal(); }
         _formType = type;
     }
 
@@ -449,6 +490,7 @@ else
     {
         _formServerId = serverId;
         _formTargetId = "";
+        ClearRefusal();
         await LoadContainersForServer();
     }
 
@@ -513,9 +555,7 @@ else
         {
             // Shown in the dialog, which stays open with the entries: a snackbar alone looked like a saved task.
             _createRefusal = ex.Message;
-            _createRefusalUnanalysable = _formType == ScheduledTaskType.CustomCommand
-                && ex.MatchedRules.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId)
-                && IsUnanalysable(_formCommand);
+            _createRefusalUnanalysable = IsUnanalysableRefusal(ex);
         }
         catch (Exception ex)
         {
@@ -523,15 +563,18 @@ else
         }
     }
 
-    /// <summary>Whether the guardrail cannot see what <paramref name="command"/> runs (a script by its path, an
-    /// interpreter, a run-time construct) — the same check the protected-resource rule makes.</summary>
-    internal static bool IsUnanalysable(string? command) =>
-        !string.IsNullOrWhiteSpace(command)
-        && Whiskers.Services.Guardrails.ProtectedResourceMatcher.FirstUnanalyzable(
-            new Dictionary<string, System.Text.Json.JsonElement>
-            {
-                ["command"] = System.Text.Json.JsonSerializer.SerializeToElement(command),
-            }) is not null;
+    /// <summary>The create was refused (not left waiting for an approval) because the guardrail cannot see what an
+    /// argument runs (a script by its path, an interpreter, a run-time construct), not for a named resource.</summary>
+    internal static bool IsUnanalysableRefusal(MutationRefusedException ex) =>
+        ex.Status == MutationStatus.Denied
+        && ex.MatchedRules.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId)
+        && ex.Message.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.UnanalysableMarker, StringComparison.Ordinal);
+
+    private void ClearRefusal()
+    {
+        _createRefusal = null;
+        _createRefusalUnanalysable = false;
+    }
 
     /// <summary>"Run now" is decided twice: once for the task's own action and target as the person clicking (a
     /// protected container, a switched-off or stricter capability, the kill switch), then as <c>scheduler.run</c>.
