@@ -33,6 +33,10 @@ public sealed class ServerBudget : IServerBudget
         /// number means Whiskers is the bottleneck — and, unlike a plain timeout, it says so instead of
         /// blaming the host.</summary>
         public long SaturationFailures;
+
+        /// <summary>Calls whose deadline ended the wait while the operation itself, deaf to its token, still ran: their
+        /// caller got the cancellation, the slot stayed taken until the operation ended.</summary>
+        public long Abandoned;
         public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> InFlightKeys = new(StringComparer.Ordinal);
     }
 
@@ -118,9 +122,34 @@ public sealed class ServerBudget : IServerBudget
         else Interlocked.Increment(ref lanes.InteractiveInFlight);
 
         var startedAt = _time.GetTimestamp();
+        // The slot stays taken while the operation runs — also after its caller stopped waiting for it (below).
+        var releaseOnExit = true;
         try
         {
-            return await operation();
+            var running = operation();
+            if (!deadline.CanBeCanceled) return await running;
+            try
+            {
+                // The deadline ends the wait even for an operation that does not listen to its token. Docker.DotNet's
+                // TCP connect is one (ManagedHandler.TCPSocketOpenerAsync): against a host that drops packets it waited
+                // for the kernel's connect timeout, 2 min 14 s on Badwolf after the deploy of 2026-12-01, and the
+                // fleet listing — with it the dashboard — waited along with it although every server had 8 s.
+                return await running.WaitAsync(deadline);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !running.IsCompleted)
+            {
+                // Abandoned, not finished: the request may still occupy the server and a connection, so it keeps its
+                // slot until it really ends. The caller gets the deadline's cancellation, as from an operation that
+                // honoured it.
+                releaseOnExit = false;
+                _ = running.ContinueWith(t =>
+                {
+                    _ = t.Exception;   // observed: the late failure of an abandoned call is nobody's to rethrow
+                    Leave(lanes, gate, dedupe, background);
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                Interlocked.Increment(ref lanes.Abandoned);
+                throw;
+            }
         }
         // A deadline that expired after the call spent longer queued than running is a statement about this
         // budget, not about the server. Handing the caller a plain timeout here is what let the circuit
@@ -136,11 +165,17 @@ public sealed class ServerBudget : IServerBudget
         }
         finally
         {
-            if (dedupe is not null) lanes.InFlightKeys.TryRemove(dedupe, out _);
-            if (background) Interlocked.Decrement(ref lanes.BackgroundInFlight);
-            else Interlocked.Decrement(ref lanes.InteractiveInFlight);
-            gate.Release();
+            if (releaseOnExit) Leave(lanes, gate, dedupe, background);
         }
+    }
+
+    /// <summary>Gives the slot back once the operation has ended.</summary>
+    private static void Leave(Lanes lanes, SemaphoreSlim gate, string? dedupe, bool background)
+    {
+        if (dedupe is not null) lanes.InFlightKeys.TryRemove(dedupe, out _);
+        if (background) Interlocked.Decrement(ref lanes.BackgroundInFlight);
+        else Interlocked.Decrement(ref lanes.InteractiveInFlight);
+        gate.Release();
     }
 
     public ServerBudgetSnapshot Snapshot(string serverId) => Describe(serverId, LanesFor(serverId));

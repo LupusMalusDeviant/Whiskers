@@ -32,4 +32,10 @@ public class ServerSystemInfo
     // Status
     public bool IsReachable { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>The probe ran out of time in Whiskers' own queue (mostly waiting for a slot, not at the server). Not
+    /// reachable as far as this reading goes (nothing was read), but no evidence about the server either — a view
+    /// keeps what it last knew instead of calling the server unreachable. On Badwolf on 2026-12-01 the stats calls of
+    /// twenty containers filled the queue, and the local host was shown as unreachable while Docker answered in 10 ms.</summary>
+    public bool LostInOwnQueue { get; set; }
 }

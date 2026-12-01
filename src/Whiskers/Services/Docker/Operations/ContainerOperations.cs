@@ -223,6 +223,18 @@ internal sealed class ContainerOperations
         return false;
     }
 
+    /// <summary>What the stats call asks the daemon for: one reading, at once (<c>one-shot</c>).</summary>
+    internal static readonly ContainerStatsParameters StatsParameters = new() { Stream = false, OneShot = true };
+
+    /// <summary>Baselines of the CPU share between readings (see <see cref="ContainerCpuSampler"/>).</summary>
+    internal ContainerCpuSampler CpuSampler { get; init; } = new();
+
+    /// <summary>The CPU share of one reading against the previous one of the same container, or null without one.</summary>
+    internal double? CpuPercent(string key, DockerStatsResponse stats) =>
+        stats.CpuStats is { CpuUsage: { } usage } cpu && cpu.SystemCpuUsage > 0
+            ? CpuSampler.Percent(key, usage.TotalUsage, cpu.SystemCpuUsage, cpu.OnlineCpus)
+            : null;
+
     public async Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId = null)
     {
         var cacheKey = $"stats:{serverId ?? "local"}:{containerId}";
@@ -239,11 +251,13 @@ internal sealed class ContainerOperations
             // Single-shot (Stream=false) returns the stats JSON as a Stream — all we need here. The
             // non-obsolete overload requires an IProgress<JSONMessage> streaming callback; keep the
             // simpler obsolete overload deliberately.
+            //
+            // One-shot as well: without it the daemon waits a second per container for a second sample of its own
+            // (see ContainerCpuSampler). The CPU share is taken between Whiskers' own readings instead.
 #pragma warning disable CS0618
             var response = await _connectionManager.ExecuteGuardedAsync(
                 serverId,
-                c => c.Containers.GetContainerStatsAsync(
-                    containerId, new ContainerStatsParameters { Stream = false }, cts.Token),
+                c => c.Containers.GetContainerStatsAsync(containerId, StatsParameters, cts.Token),
                 singleFlightKey: $"stats:{containerId}");
 #pragma warning restore CS0618
 
@@ -258,10 +272,10 @@ internal sealed class ContainerOperations
             if (stats == null)
                 return null;
 
-            var cpuDelta = stats.CpuStats?.CpuUsage?.TotalUsage - stats.PrecpuStats?.CpuUsage?.TotalUsage ?? 0;
-            var systemDelta = stats.CpuStats?.SystemCpuUsage - stats.PrecpuStats?.SystemCpuUsage ?? 0;
-            var cpuCount = stats.CpuStats?.OnlineCpus ?? 1;
-            var cpuPercent = systemDelta > 0 ? (double)cpuDelta / systemDelta * cpuCount * 100.0 : 0;
+            // No previous reading (the first one, or the container restarted): no CPU share is known yet, and a 0
+            // would be recorded as one. Nothing is returned until the next reading — as for a failed one.
+            if (CpuPercent(cacheKey, stats) is not { } cpuPercent)
+                return null;
 
             long netRx = 0, netTx = 0;
             if (stats.Networks != null)

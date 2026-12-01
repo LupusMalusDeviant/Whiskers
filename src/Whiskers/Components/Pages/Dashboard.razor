@@ -674,8 +674,10 @@
         {
             try
             {
-                _serverInfos = await DockerService.GetAllServerSystemInfoAsync();
-                _infoAge.Clear();   // freshly probed — no age to disclose
+                // Freshly probed — no age to disclose, except where the probe was lost in Whiskers' own queue and the
+                // page keeps what it knew (ServerInfoView).
+                _serverInfos = Whiskers.Services.Observability.ServerInfoView.Merge(
+                    await DockerService.GetAllServerSystemInfoAsync(), _serverInfos, Snapshots.Get, _infoAge);
             }
             catch { }
             await InvokeAsync(StateHasChanged);
@@ -811,7 +813,11 @@
             _refreshCount++;
             if (_refreshCount % 6 == 0)
             {
-                try { _serverInfos = await DockerService.GetAllServerSystemInfoAsync(); }
+                try
+                {
+                    _serverInfos = Whiskers.Services.Observability.ServerInfoView.Merge(
+                        await DockerService.GetAllServerSystemInfoAsync(), _serverInfos, Snapshots.Get, _infoAge);
+                }
                 catch { }
                 await ReloadAllServerHistory();
             }

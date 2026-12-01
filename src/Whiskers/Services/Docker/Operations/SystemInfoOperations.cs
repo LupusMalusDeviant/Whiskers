@@ -148,10 +148,24 @@ internal sealed class SystemInfoOperations
             // A caller that stopped is not an unreachable server (INV-40): its cancellation goes back to it.
             info.IsReachable = false;
             info.Error = ex.Message;
-            _logger.LogWarning(ex, "Failed to get system info for server {ServerId}", serverId);
+            info.LostInOwnQueue = IsLostInOwnQueue(ex);
+            if (info.LostInOwnQueue)
+                _logger.LogWarning("System info for server {ServerId} ran out of time in Whiskers' own queue — no reading " +
+                                   "this time, the server is not judged ({Reason})", serverId, ex.Message);
+            else
+                _logger.LogWarning(ex, "Failed to get system info for server {ServerId}", serverId);
         }
 
         return info;
+    }
+
+    /// <summary>True when the failure is a call whose deadline ran out mostly in Whiskers' own budget queue (the
+    /// budget's <see cref="Budget.BudgetSaturatedException"/>: "the queue ran out the clock, not the server").</summary>
+    internal static bool IsLostInOwnQueue(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+            if (ex is Budget.BudgetSaturatedException) return true;
+        return false;
     }
 
     public async Task<Dictionary<string, ServerSystemInfo>> GetAllServerSystemInfoAsync()

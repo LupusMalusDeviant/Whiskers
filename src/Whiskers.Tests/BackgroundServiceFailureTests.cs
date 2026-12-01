@@ -401,22 +401,45 @@ public class BackgroundServiceFailureTests
     }
 
     [Fact]
-    public async Task A_listing_that_fails_for_another_reason_after_the_deadline_names_that_reason()
+    public async Task A_listing_that_fails_for_another_reason_names_that_reason()
     {
-        // Follow-up (2026-11-03, review R1-41 round 8 NIT 1): any exception that happened to end after the deadline read
-        // "Timed out", hiding what the server actually said.
+        // Follow-up (2026-11-03, review R1-41 round 8 NIT 1): a failure the deadline did not cause keeps what the server
+        // said instead of reading "Timed out".
         var (docker, _, _) = Connection(sentRequest: async _ =>
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(400));            // the deadline (100 ms) passes meanwhile
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
             throw new InvalidOperationException("the daemon refused: permission denied");
         });
-        var ops = Operations(docker, TimeSpan.FromMilliseconds(100));
+        var ops = Operations(docker, TimeSpan.FromSeconds(5));
 
         var listing = await ops.ListAllContainersDetailedAsync(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
 
         var failure = Assert.Single(listing.FailedServers);
         Assert.DoesNotContain("Timed out", failure.Error);
         Assert.Contains("permission denied", failure.Error);
+    }
+
+    [Fact]
+    public async Task A_listing_deaf_to_its_deadline_is_cut_at_the_deadline_and_reads_timed_out()
+    {
+        // 2026-12-01: this case used to wait for the request to end on its own, to report its late error. Docker.DotNet's
+        // TCP connect is deaf to the deadline, and against a host that drops packets "on its own" was the kernel's connect
+        // timeout — 2 min 14 s on Badwolf, with the whole fleet listing (and the dashboard) waiting along. The deadline
+        // now ends the wait (ServerBudget); what the request says after it is nobody's answer any more.
+        var (docker, _, _) = Connection(sentRequest: async _ =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));                   // ignores the deadline (100 ms)
+            throw new InvalidOperationException("the daemon refused: permission denied");
+        });
+        var ops = Operations(docker, TimeSpan.FromMilliseconds(100));
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var listing = await ops.ListAllContainersDetailedAsync(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(2), $"the listing waited {started.Elapsed}");
+        var failure = Assert.Single(listing.FailedServers);
+        Assert.Contains("Timed out", failure.Error);
+        Assert.False(failure.NotAsked);   // the request was sent: the deadline at the host counts against it
     }
 
     [Fact]
