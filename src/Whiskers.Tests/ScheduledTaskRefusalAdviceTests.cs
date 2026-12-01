@@ -62,14 +62,49 @@ public class ScheduledTaskRefusalAdviceTests
     }
 
     [Fact]
-    public void A_refused_script_command_points_to_trusted_scripts_and_not_to_editing()
+    public void A_refused_script_command_points_to_trusted_scripts_for_this_very_task()
     {
         var advice = RefusalAdvice(Task(ScheduledTaskType.CustomCommand), Cause(Unanalysable, ["protected-resource"]));
 
         Assert.Contains("does not change this refusal", advice);
         Assert.Contains("Trusted scripts", advice);
-        Assert.Contains("delete this one and create it again", advice);
+        Assert.Contains("this task's scheduled runs then pass", advice);
+        Assert.DoesNotContain("delete", advice);
         Assert.DoesNotContain("Change what the task", advice);
+    }
+
+    [Fact]
+    public void A_run_time_command_is_never_told_to_be_deleted_and_created_again_as_a_script()
+    {
+        // A new task that calls a trusted script cannot be saved yet (contract 0024 is a draft): following a
+        // "delete and re-create" advice would lose the task.
+        var advice = RefusalAdvice(Task(ScheduledTaskType.CustomCommand), Cause(
+            "Blocked by guardrails: The 'command' cannot be checked for protected resources (it builds what it acts on " +
+            "at run time).", ["protected-resource"]));
+
+        Assert.Contains("cannot be saved yet", advice);
+        Assert.Contains("keep this one", advice);
+        Assert.DoesNotContain("delete", advice);
+    }
+
+    [Fact]
+    public void The_owners_own_ceiling_is_lifted_by_a_takeover()
+    {
+        var advice = RefusalAdvice(Task(ScheduledTaskType.CustomCommand), Cause("Blocked by guardrails: x", ["principal-ceiling"]));
+
+        Assert.Contains("take it over", advice);
+        Assert.DoesNotContain("does not change this refusal", advice);
+    }
+
+    [Fact]
+    public void A_switched_off_capability_wins_over_an_unverified_owner()
+    {
+        var advice = RefusalAdvice(Task(ScheduledTaskType.ContainerRestart),
+            Cause("'restart_container' is disabled in Settings → MCP.", [], OwnerState.Unverified));
+
+        Assert.Contains("Settings → MCP", advice);
+        Assert.DoesNotContain("signed in", advice);
+        Assert.DoesNotContain("can also take it over", advice);
     }
 
     [Fact]
@@ -85,14 +120,14 @@ public class ScheduledTaskRefusalAdviceTests
 
     [Theory]
     [InlineData("read-only-mode")]
-    [InlineData("principal-ceiling")]
     [InlineData("protected-resource")]
+    [InlineData("trusted-script-approval")]
     public void Rules_for_every_owner_are_not_lifted_by_a_takeover(string rule)
     {
         var advice = RefusalAdvice(Task(ScheduledTaskType.VolumeBackup), Cause("Blocked by guardrails: x", [rule]));
 
         Assert.Contains("does not change this refusal", advice);
-        Assert.Contains("deleting the task and creating it again", advice);
+        Assert.Contains("cannot be edited", advice);
         Assert.DoesNotContain("Trusted scripts", advice);
     }
 

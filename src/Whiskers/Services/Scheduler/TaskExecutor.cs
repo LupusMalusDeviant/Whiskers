@@ -642,13 +642,17 @@ public class TaskExecutor : ITaskExecutor
     internal sealed record RefusalCause(bool OwnerLostAuthority, OwnerState? OwnerState,
         IReadOnlyCollection<string> MatchedRules, string? ReasonCode, string Reason);
 
-    /// <summary>The rules that bind every owner, a person included (PC-D1: authorization, the kill switch, protected
-    /// resources, the second approver for trusted scripts). A refusal by one of them stays whoever owns the task.</summary>
+    /// <summary>The rules that bind every owner, a person included (PC-D1: the kill switch, protected resources, the
+    /// second approver for trusted scripts). A refusal by one of them stays whoever owns the task. The principal
+    /// ceiling is not one: it is the owner's own level and tool list, which a takeover by an admin replaces.</summary>
     private static readonly string[] RulesForEveryOwner =
     [
-        "principal-ceiling", Whiskers.Configuration.KillSwitchExemptions.RuleId,
+        Whiskers.Configuration.KillSwitchExemptions.RuleId,
         Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId, Whiskers.Services.Guardrails.TrustedScriptApprovalRule.RuleId,
     ];
+
+    /// <summary>The rule that holds a run to its owner's level and tool list.</summary>
+    private const string PrincipalCeilingRule = "principal-ceiling";
 
     /// <summary>A task owned by a key, created by an agent, or whose provenance was never recorded runs under the
     /// agent's rules (R1-04, <c>GuardrailMutationPolicy</c>); a takeover by an admin records a person and lifts them.</summary>
@@ -669,11 +673,17 @@ public class TaskExecutor : ITaskExecutor
         if (cause.OwnerLostAuthority) return "An admin can take it over in Scheduled tasks.";
         if (cause.OwnerState is null)
             return "Whiskers could not read the authority of the task's owner; the task runs again once it can.";
+        // A switched-off capability is checked by the gateway before the owner's level: neither signing in nor a
+        // takeover switches it on.
+        if (cause.ReasonCode == MutationReasonCodes.UnderlyingCapabilityDisabled
+            || cause.Reason.Contains("Settings → MCP", StringComparison.Ordinal))
+            return "Taking the task over does not change this refusal: an admin must switch the capability on in " +
+                   "Settings → MCP.";
         if (cause.OwnerState == OwnerState.Unverified)
             return "It runs again once its owner has signed in once; an admin can also take it over in Scheduled tasks.";
-        var bindsEveryOwner = cause.MatchedRules.Any(r => RulesForEveryOwner.Contains(r, StringComparer.Ordinal))
-                              || cause.ReasonCode == MutationReasonCodes.UnderlyingCapabilityDisabled
-                              || cause.Reason.Contains("Settings → MCP", StringComparison.Ordinal);
+        if (cause.MatchedRules.Contains(PrincipalCeilingRule, StringComparer.Ordinal))
+            return "The owner's level or tool list does not cover this run. An admin can take it over in Scheduled tasks.";
+        var bindsEveryOwner = cause.MatchedRules.Any(r => RulesForEveryOwner.Contains(r, StringComparer.Ordinal));
         if (!bindsEveryOwner && cause.MatchedRules.Count > 0 && RunsUnderAgentRules(task))
             return "The task runs under the rules of the agent or key that created it. An admin can take it over in " +
                    "Scheduled tasks; it then runs under the rules for a person.";
@@ -681,12 +691,17 @@ public class TaskExecutor : ITaskExecutor
         if (task.TaskType == ScheduledTaskType.CustomCommand
             && cause.MatchedRules.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId, StringComparer.Ordinal)
             && cause.Reason.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.UnanalysableMarker, StringComparison.Ordinal))
-            return "Taking the task over does not change this refusal. If the command calls a script by its path, list " +
-                   "exactly that call under Guardrails → Trusted scripts; its scheduled runs then pass. A command that " +
-                   "builds a value at run time must move into such a script, and tasks cannot be edited: delete this one " +
-                   "and create it again.";
-        return "Taking the task over does not change this refusal: it comes from a rule that binds every owner. Tasks " +
-               "cannot be edited; a different command or target means deleting the task and creating it again.";
+            // Contract 0022 lets the run of a listed script call pass. A new task that calls one cannot be saved yet
+            // (contract 0024 is a draft), so the advice never tells anyone to delete a task in order to re-create it.
+            return cause.Reason.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RunTimeMarker, StringComparison.Ordinal)
+                ? "Taking the task over does not change this refusal. A command that builds a value at run time cannot " +
+                  "run while anything is protected, and tasks cannot be edited. A new task with plain commands can be " +
+                  "saved; a new task that calls a trusted script cannot be saved yet, so keep this one until it can."
+                : "Taking the task over does not change this refusal. If the command calls a script by its path, list " +
+                  "exactly that call under Guardrails → Trusted scripts; this task's scheduled runs then pass, with no " +
+                  "need to create it again.";
+        return "Taking the task over does not change this refusal: it comes from a rule that binds every owner (the kill " +
+               "switch, a protected resource). Tasks cannot be edited; a different target means a new task.";
     }
 
     private async Task NotifyRefusedAsync(ScheduledTaskEntity task, string reason, string advice)

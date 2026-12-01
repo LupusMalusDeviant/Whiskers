@@ -528,7 +528,7 @@ public class AutomationMutationRunnerTests
     }
 
     [Fact]
-    public async Task The_owner_state_is_unknown_when_the_owner_store_cannot_be_read()
+    public void The_owner_state_is_unknown_when_the_owner_store_cannot_be_read()
     {
         var f = WithOperator(requireOwner: true);
         f.Accounts.Unreadable = true;

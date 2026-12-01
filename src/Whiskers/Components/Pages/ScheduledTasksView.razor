@@ -353,13 +353,29 @@ else
     // The refusal was for a command whose code the guardrail cannot see (a script, an interpreter): contract 0022.
     private bool _createRefusalUnanalysable;
 
-    /// <summary>The role the form's task needs, shown before the click: the same resolver answer as "Run now" for a
-    /// task of this type and retention, which is also what the gateway holds <c>scheduler.create</c> to (R1-05).
+    /// <summary>The role the form's task needs, shown before the click: what the gateway holds <c>scheduler.create</c>
+    /// to (R1-05) — its own level with Settings → MCP, and what the task performs for its type and retention.
     /// Display only: the click is still checked by <c>RequireAsync</c> and decided by the gateway.</summary>
-    private AppRole CreateRole => RunNowRole(FormTask(_formMaxBackups));
+    private AppRole CreateRole => CreateRoleOf(FormTask(_formMaxBackups));
 
     /// <summary>The same without retention (Max backups 0): what is left when keeping backups is what needs more.</summary>
-    private AppRole CreateRoleWithoutRetention => RunNowRole(FormTask(0));
+    private AppRole CreateRoleWithoutRetention => CreateRoleOf(FormTask(0));
+
+    // The resolver's answer for creating a task (SchedulerRequirementResolver.LevelToCreate); anything it cannot
+    // answer (a switched-off capability, another resolver) is held to Admin: fail closed.
+    private AppRole CreateRoleOf(Whiskers.Models.ScheduledTaskEntity task)
+    {
+        try
+        {
+            return Requirements is Whiskers.Services.Mutations.SchedulerRequirementResolver scheduler
+                ? Whiskers.Services.Mutations.CapabilityCatalog.RoleFor(scheduler.LevelToCreate(task))
+                : AppRole.Admin;
+        }
+        catch (Exception)
+        {
+            return AppRole.Admin;
+        }
+    }
 
     /// <summary>The form as a task, for the resolver: its type and retention.</summary>
     private Whiskers.Models.ScheduledTaskEntity FormTask(int maxBackups) => new()
@@ -369,8 +385,8 @@ else
             { ["maxBackups"] = maxBackups.ToString() }) : null,
     };
 
-    /// <summary>A capability the form's task performs is switched off in Settings → MCP: nobody can create it, so the
-    /// dialog says that instead of naming a role.</summary>
+    /// <summary>Creating tasks, or a capability the form's task performs, is switched off in Settings → MCP: nobody can
+    /// create it, so the dialog says that instead of naming a role.</summary>
     private bool FormCapabilityDisabled
     {
         get
@@ -378,7 +394,7 @@ else
             if (Requirements is not Whiskers.Services.Mutations.SchedulerRequirementResolver scheduler) return false;
             try
             {
-                _ = scheduler.LevelToRun(FormTask(_formMaxBackups));
+                _ = scheduler.LevelToCreate(FormTask(_formMaxBackups));
                 return false;
             }
             catch (Whiskers.Services.Mutations.CapabilityDisabledException)
@@ -387,7 +403,7 @@ else
             }
             catch (Exception)
             {
-                return false;   // RunNowRole holds anything else to Admin
+                return false;   // CreateRoleOf holds anything else to Admin
             }
         }
     }

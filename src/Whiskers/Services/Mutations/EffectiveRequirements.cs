@@ -79,6 +79,15 @@ public sealed class SchedulerRequirementResolver : IEffectiveRequirementResolver
         return LevelFor(task.TaskType, TaskExecutor.RetentionOf(task) > 0);
     }
 
+    /// <summary>The level creating <paramref name="task"/> needs, as the gateway decides <c>scheduler.create</c>:
+    /// the capability's own level (a level raised in Settings → MCP counts) and what the task performs, the stricter
+    /// one. A switched-off <c>scheduler.create</c> or underlying capability throws <see cref="CapabilityDisabledException"/>.</summary>
+    public string LevelToCreate(ScheduledTaskEntity task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return Stricter(LevelOf("scheduler.create"), LevelToRun(task));
+    }
+
     /// <summary>The level a task of this type needs, from the capabilities it performs.</summary>
     public string LevelFor(ScheduledTaskType type, bool retention) => type switch
     {

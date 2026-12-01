@@ -43,7 +43,8 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         Services.AddSingleton<ISchedulerService>(_scheduler);
         Services.AddSingleton<IDockerService>(new FakeDocker());
         Services.AddSingleton<IServerConfigService>(new FakeServerConfig(
-            new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true }));
+            new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true },
+            new Whiskers.Models.ServerConfig { Id = "burgcloud", Name = "burgcloud" }));
         Services.AddSingleton<ICurrentUserService>(_user);
         Services.AddSingleton<IAutomationOwnerResolver>(new Owners());
         var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
@@ -51,10 +52,12 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
             .AddSingleton<ISchedulerService>(_scheduler)
             .AddSingleton<ICapabilityOverrides>(_overrides)
             .AddSingleton<IServerConfigService>(new FakeServerConfig(
-                new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true }))
+                new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true },
+                new Whiskers.Models.ServerConfig { Id = "burgcloud", Name = "burgcloud" }))
             .BuildServiceProvider();
         var gateway = new MutationGateway(catalog, AgentToolTestHelpers.Policy(store), new AgentToolTestHelpers.NullMutationAudit(), [],
             NullLogger<MutationGateway>.Instance, approvals: new ApprovalGate(new ApprovalStore(), store),
+            overrides: _overrides,
             requirements: new SchedulerRequirementResolver(catalog, gatewayServices),
             // The create acts on a new record the gateway resolves (contract 0012).
             targets: new MutationTargetResolver(gatewayServices));
@@ -121,6 +124,76 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         await PickType(dialog, "ScheduledTasksView_TaskType_Cleanup");
 
         dialog.WaitForAssertion(() => Assert.Empty(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task A_refusal_disappears_when_the_server_changes()
+    {
+        var dialog = await OpenDialog();
+        await PickType(dialog, "ScheduledTasksView_TaskType_CustomCommand");
+        await Type(dialog, "ScheduledTasksView_Field_Name", "DB dump");
+        await Type(dialog, "ScheduledTasksView_Field_Command", "/usr/local/sbin/db-dump.sh");
+        await Create(dialog);
+        dialog.WaitForAssertion(() => Assert.Single(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
+
+        await Pick(dialog, "ScheduledTasksView_Field_TargetServer", "burgcloud");
+
+        dialog.WaitForAssertion(() => Assert.Empty(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Switched_off_task_creation_is_named_for_every_type()
+    {
+        _overrides.Disabled.Add("scheduler.create");
+        var dialog = await OpenDialog();
+        await PickType(dialog, "ScheduledTasksView_TaskType_Cleanup");
+        await Type(dialog, "ScheduledTasksView_Field_Name", "nightly");
+
+        dialog.WaitForAssertion(() =>
+        {
+            Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
+        }, TimeSpan.FromSeconds(10));
+    }
+
+    [Theory]
+    [InlineData("ScheduledTasksView_TaskType_Cleanup", null)]
+    [InlineData("ScheduledTasksView_TaskType_VolumeBackup", "0")]
+    public async Task Task_creation_raised_to_admin_holds_an_operator_for_every_type(string type, string? maxBackups)
+    {
+        // Settings → MCP raised create_scheduled_task to admin: the gateway refuses an Operator whatever the type, so
+        // the dialog names the role (not "0 is enough") and keeps Create disabled.
+        _overrides.Raised["scheduler.create"] = McpPermissionLevels.Admin;
+        _user.Role = AppRole.Operator;
+        var dialog = await OpenDialog();
+        await PickType(dialog, type);
+        await Type(dialog, "ScheduledTasksView_Field_Name", "nightly");
+        if (maxBackups is not null)
+        {
+            await Type(dialog, "ScheduledTasksView_Field_VolumeName", "data");
+            await Type(dialog, "ScheduledTasksView_Field_MaxBackups", maxBackups);
+        }
+
+        dialog.WaitForAssertion(() =>
+        {
+            Assert.Contains("ScheduledTasksView_Dialog_NeedsRole", Assert.Single(dialog.FindAll("[data-test='create-role']")).TextContent);
+            Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
+        }, TimeSpan.FromSeconds(10));
+    }
+
+    [Theory]
+    [InlineData(MutationStatus.Denied, true)]
+    [InlineData(MutationStatus.PendingApproval, false)]   // waiting for an approval is not a refusal of the command
+    public void Only_a_denial_for_an_unreadable_command_gets_the_hint(MutationStatus status, bool expected)
+    {
+        var ex = new MutationRefusedException(
+            "Blocked by guardrails: The 'command' cannot be checked for protected resources (it runs a script, an " +
+            "interpreter or a recipe whose content is not shown here).", status, "op-1")
+        {
+            MatchedRules = [Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId],
+        };
+
+        Assert.Equal(expected, ScheduledTasksView.IsUnanalysableRefusal(ex));
     }
 
     [Fact]
@@ -198,10 +271,14 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         Retrying(() => CreateButton(dialog)!.ClickAsync(new MouseEventArgs()));
 
     /// <summary>Opens the task-type select and picks the item with this text.</summary>
-    private async Task PickType(IRenderedComponent<MudDialogProvider> dialog, string itemText)
+    private Task PickType(IRenderedComponent<MudDialogProvider> dialog, string itemText) =>
+        Pick(dialog, "ScheduledTasksView_Field_Type", itemText);
+
+    /// <summary>Opens the select whose label is <paramref name="label"/> and picks the item with this text.</summary>
+    private async Task Pick(IRenderedComponent<MudDialogProvider> dialog, string label, string itemText)
     {
         await Retrying(() => dialog.FindAll(".mud-select")
-            .First(s => s.TextContent.Contains("ScheduledTasksView_Field_Type"))
+            .First(s => s.TextContent.Contains(label))
             .QuerySelector(".mud-input-control-input-container, .mud-select-input, .mud-input")!
             .MouseDownAsync(new MouseEventArgs()));
         var popovers = _popovers!;
@@ -258,8 +335,10 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
     private sealed class Overrides : ICapabilityOverrides
     {
         public HashSet<string> Disabled { get; } = new(StringComparer.Ordinal);
+        /// <summary>Capabilities raised to another level.</summary>
+        public Dictionary<string, string> Raised { get; } = new(StringComparer.Ordinal);
         public CapabilityAvailability Resolve(Capability capability) =>
-            new(!Disabled.Contains(capability.Id), capability.RequiredLevel);
+            new(!Disabled.Contains(capability.Id), Raised.GetValueOrDefault(capability.Id, capability.RequiredLevel));
         public CapabilityAvailability ResolveTool(string toolName, string codeLevel) => new(true, codeLevel);
     }
 }
