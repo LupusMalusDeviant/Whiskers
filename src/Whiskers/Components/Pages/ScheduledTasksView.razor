@@ -271,7 +271,7 @@ else
             else if (_formType == ScheduledTaskType.CustomCommand)
             {
                 <MudTextField @bind-Value="_formCommand" Immediate="true" Label="@L["ScheduledTasksView_Field_Command"]" Variant="Variant.Outlined" Class="mb-3"
-                              Style="font-family: 'JetBrains Mono', monospace;" Placeholder="docker system prune -f" />
+                              Style="font-family: 'JetBrains Mono', monospace;" Placeholder="df -h" />
             }
 
             <MudTextField @bind-Value="_formCron" Immediate="true" Label="@L["ScheduledTasksView_Field_CronSchedule"]" Variant="Variant.Outlined" Class="mb-3"
@@ -291,11 +291,31 @@ else
                 <MudNumericField T="int" @bind-Value="_formMaxBackups" Label="@L["ScheduledTasksView_Field_MaxBackups"]"
                                  Variant="Variant.Outlined" Min="0" Max="100" />
             }
+
+            @* The role this task type needs (its retention included), known before the click: the gateway holds the
+               create to the same resolver (R1-05). *@
+            @if (_role < CreateRole)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-test="create-role">
+                    @L["ScheduledTasksView_Dialog_NeedsRole", CreateRole, _role]
+                </MudAlert>
+            }
+            @* A refusal stays in the dialog with the entries, so nothing looks saved that was not. *@
+            @if (_createRefusal is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3" data-test="create-refusal">
+                    <MudText Typo="Typo.body2">@L["ScheduledTasksView_Dialog_NotSaved"] @_createRefusal</MudText>
+                    @if (_createRefusalUnanalysable)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-1">@L["ScheduledTasksView_Dialog_UnanalysableHint"]</MudText>
+                    }
+                </MudAlert>
+            }
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _showDialog = false)">@L["ScheduledTasksView_Button_Cancel"]</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateTask"
-                       Disabled="@(!CanCreate)">@L["ScheduledTasksView_Button_Create"]</MudButton>
+                       Disabled="@(!CanCreate || _role < CreateRole)">@L["ScheduledTasksView_Button_Create"]</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -316,6 +336,20 @@ else
     private string _formServerId = "local";
     private AppRole _role = AppRole.Viewer;
     private string? _email;
+    // The gateway's reason when the last create was refused; null when there was none since the dialog opened.
+    private string? _createRefusal;
+    // The refusal was for a command whose code the guardrail cannot see (a script, an interpreter): contract 0022.
+    private bool _createRefusalUnanalysable;
+
+    /// <summary>The role the form's task needs, shown before the click: the same resolver answer as "Run now" for a
+    /// task of this type and retention, which is also what the gateway holds <c>scheduler.create</c> to (R1-05).
+    /// Display only: the click is still checked by <c>RequireAsync</c> and decided by the gateway.</summary>
+    private AppRole CreateRole => RunNowRole(new Whiskers.Models.ScheduledTaskEntity
+    {
+        TaskType = _formType,
+        Config = _formMaxBackups > 0 ? System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            { ["maxBackups"] = _formMaxBackups.ToString() }) : null,
+    });
 
     private bool IsMine(string? ownerId) =>
         !string.IsNullOrWhiteSpace(_email) && string.Equals(ownerId, PrincipalIds.User(_email), StringComparison.Ordinal);
@@ -383,6 +417,7 @@ else
     private async Task ShowCreateDialog()
     {
         _formName = ""; _formTargetId = ""; _formCron = "0 2 * * *"; _formCommand = ""; _formMaxBackups = 7;
+        _createRefusal = null; _createRefusalUnanalysable = false;
         _formServerId = ServerConfigService.GetDefaultServer()?.Id ?? "local";
         await LoadContainersForServer();
         _showDialog = true;
@@ -438,6 +473,8 @@ else
         if (!await RequireAsync("scheduler.create",
                 new { name = _formName, taskType = _formType.ToString(), serverId = _formServerId })) return;
         if (!CanCreate) return;
+        _createRefusal = null;
+        _createRefusalUnanalysable = false;
         // The creator owns the task: every run re-checks their authority (PC-D6). Without an email the task would
         // fall into the grace period meant for tasks from before owners were recorded.
         var owner = await CurrentUser.GetEmailAsync();
@@ -474,13 +511,27 @@ else
         }
         catch (MutationRefusedException ex)
         {
-            Snackbar.Add(ex.Message, Severity.Warning);
+            // Shown in the dialog, which stays open with the entries: a snackbar alone looked like a saved task.
+            _createRefusal = ex.Message;
+            _createRefusalUnanalysable = _formType == ScheduledTaskType.CustomCommand
+                && ex.MatchedRules.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId)
+                && IsUnanalysable(_formCommand);
         }
         catch (Exception ex)
         {
             Snackbar.Add(L["ScheduledTasksView_Snackbar_Error", ex.Message].Value, Severity.Error);
         }
     }
+
+    /// <summary>Whether the guardrail cannot see what <paramref name="command"/> runs (a script by its path, an
+    /// interpreter, a run-time construct) — the same check the protected-resource rule makes.</summary>
+    internal static bool IsUnanalysable(string? command) =>
+        !string.IsNullOrWhiteSpace(command)
+        && Whiskers.Services.Guardrails.ProtectedResourceMatcher.FirstUnanalyzable(
+            new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["command"] = System.Text.Json.JsonSerializer.SerializeToElement(command),
+            }) is not null;
 
     /// <summary>"Run now" is decided twice: once for the task's own action and target as the person clicking (a
     /// protected container, a switched-off or stricter capability, the kill switch), then as <c>scheduler.run</c>.

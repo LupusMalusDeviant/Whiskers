@@ -93,7 +93,7 @@ public class TaskExecutor : ITaskExecutor
                         case Suspension.Failed:
                             // Still on, and every run is refused: an admin must hear about it all the same.
                             await NotifyRefusedAsync(task, $"{lost}. Switching the task off failed, so it is still on " +
-                                                           $"and every run is refused. {reason}");
+                                                           $"and every run is refused. {reason}", RefusalAdvice(task, ownerLostAuthority: true));
                             return (false, $"Refused: {lost}; switching the task off failed. {reason}");
                         default:
                             _logger.LogWarning("Scheduled task {Name} was refused ({Reason}); it has a new owner since " +
@@ -101,7 +101,9 @@ public class TaskExecutor : ITaskExecutor
                             return (false, reason);
                     }
                 }
-                await NotifyRefusedAsync(task, reason);
+                // The owner still holds their authority: the policy refused what the task runs. A takeover changes
+                // nothing then, so the notification says what does.
+                await NotifyRefusedAsync(task, reason, RefusalAdvice(task, ownerLostAuthority: false));
             }
             return result;
         }
@@ -621,7 +623,20 @@ public class TaskExecutor : ITaskExecutor
         }
     }
 
-    private async Task NotifyRefusedAsync(ScheduledTaskEntity task, string reason)
+    /// <summary>What an admin can do about a refused run. A takeover helps only when the owner lost their authority; a
+    /// refusal by the guardrails (a protected resource, a command whose code they cannot see, the kill switch) stays
+    /// whoever owns the task.</summary>
+    internal static string RefusalAdvice(ScheduledTaskEntity task, bool ownerLostAuthority)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        if (ownerLostAuthority) return "An admin can take it over in Scheduled tasks.";
+        return task.TaskType == ScheduledTaskType.CustomCommand
+            ? "Taking the task over does not change this refusal. Change what the task runs, or list a script it calls " +
+              "by its path under Guardrails → Trusted scripts, with exactly the call the task makes."
+            : "Taking the task over does not change this refusal. Change what the task acts on, or the guardrail policy.";
+    }
+
+    private async Task NotifyRefusedAsync(ScheduledTaskEntity task, string reason, string advice)
     {
         _logger.LogWarning("Scheduled task {Name} was refused: {Reason}", task.Name, reason);
         if (_notify is null) return;
@@ -632,7 +647,7 @@ public class TaskExecutor : ITaskExecutor
                 EventType = NotificationEventTypes.AutomationRefused,
                 ThrottleSubject = NotificationThrottleSubjects.Task(task.Id),
                 ContainerName = task.TargetName ?? task.Name,
-                ImageInfo = $"Scheduled task \"{task.Name}\" did not run. {reason} An admin can take it over in Scheduled tasks.",
+                ImageInfo = $"Scheduled task \"{task.Name}\" did not run. {reason} {advice}",
             });
         }
         catch (Exception ex)

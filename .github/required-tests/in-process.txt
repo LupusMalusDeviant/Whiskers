@@ -164,6 +164,7 @@
 1 Whiskers.Tests.ComponentTests.NavMenuVersionTests
 3 Whiskers.Tests.ComponentTests.QuietHoursPanelTests
 1 Whiskers.Tests.ComponentTests.RegistriesPanelRefusalTests
+13 Whiskers.Tests.ComponentTests.ScheduledTasksCreateDialogTests
 14 Whiskers.Tests.ComponentTests.ScheduledTasksTakeoverTests
 13 Whiskers.Tests.ComponentTests.ServersKubeconfigSaveTests
 6 Whiskers.Tests.ComponentTests.UiCreatedResourceAuditTests
@@ -347,6 +348,7 @@
 3 Whiskers.Tests.ResumeWithoutStormTests
 9 Whiskers.Tests.RollingBaselineTests
 8 Whiskers.Tests.ScanSupervisorTests
+5 Whiskers.Tests.ScheduledTaskRefusalAdviceTests
 6 Whiskers.Tests.SchedulerModuleTests
 12 Whiskers.Tests.SelfMetricsEndpointTests
 7 Whiskers.Tests.SelfMetricsPersistenceTests
