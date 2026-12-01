@@ -298,6 +298,10 @@ public interface IAutomationMutationRunner
     /// this reason suspends the item (PC-D6); a refusal by policy (kill switch, protected resource) does not.</summary>
     string? LostAuthority(AutomationActor actor, string capabilityId) => null;
 
+    /// <summary>The state of the item's owner, for what a refusal notification advises; <see cref="OwnerState.Active"/>
+    /// for an item without an owner. <c>null</c> when the owner store could not be read.</summary>
+    OwnerState? OwnerStateOf(AutomationActor actor) => OwnerState.Active;
+
     /// <summary>Records a run the item refused itself before asking the gateway — no owner, a blocked owner file, a
     /// setting that cannot run (R1-43) — as the gateway's Denied event for <paramref name="capabilityId"/>, so the
     /// attempt is on record exactly once. Nothing runs. An item without an owner is recorded with <c>read</c>,
@@ -452,6 +456,22 @@ public sealed class AutomationMutationRunner : IAutomationMutationRunner
     /// <summary>Contract 0014: the credential (a webhook's secret generation) and the run's own id as its session.</summary>
     private static MutationPrincipal Stamped(AutomationActor actor, MutationPrincipal principal) =>
         principal with { CredentialId = actor.CredentialId, SessionId = actor.SessionId ?? actor.OperationId };
+
+    public OwnerState? OwnerStateOf(AutomationActor actor)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (string.IsNullOrWhiteSpace(actor.OwnerId)) return OwnerState.Active;
+        try
+        {
+            return _owners.Describe(actor.OwnerId).State;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "The owner {OwnerId} of automation {Runner} could not be described",
+                Whiskers.Utils.LogSafe.Value(actor.OwnerId), actor.RunnerId);
+            return null;
+        }
+    }
 
     public string? LostAuthority(AutomationActor actor, string capabilityId)
     {

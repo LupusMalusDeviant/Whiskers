@@ -113,7 +113,7 @@ public class AutomationMutationRunnerTests
     /// automation run shares its trigger checks); <paramref name="policy"/> and <paramref name="trail"/> are then unused.</param>
     internal static Fixture Build(bool requireOwner = false, GuardrailPolicy? policy = null,
         Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? trail = null, IMutationGateway? gateway = null,
-        Microsoft.Extensions.Logging.ILogger<AutomationMutationRunner>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<AutomationMutationRunner>? logger = null, ICapabilityOverrides? overrides = null)
     {
         var roles = new Roles();
         var whitelist = new Whitelist();
@@ -130,7 +130,7 @@ public class AutomationMutationRunnerTests
                 targets: TestTargets.Resolver());
         var runner = new AutomationMutationRunner(gateway, new CapabilityCatalog(),
             new AutomationOwnerResolver(roles, whitelist, keys, accounts), new StaticOptionsMonitor<AutomationOptions>(options),
-            logger: logger);
+            overrides: overrides, logger: logger);
         return new Fixture(runner, audit, roles, whitelist, keys, options, approvals, accounts);
     }
 
@@ -498,6 +498,91 @@ public class AutomationMutationRunnerTests
         Assert.Equal("automation_refused", Assert.Single(notify.Events).EventType);
         Assert.Equal(NotificationThrottleSubjects.Task(task.Id), notify.Events[0].ThrottleSubject);   // contract 0017, G2
         Assert.Null(f.Runner.LostAuthority(Task1, "container.restart"));
+        // The advice is the one that helps: the owner signing in, or a takeover — not "a takeover changes nothing".
+        Assert.Contains("signed in once", notify.Events[0].ImageInfo);
+        Assert.DoesNotContain("does not change this refusal", notify.Events[0].ImageInfo);
+    }
+
+    [Fact]
+    public async Task A_key_owned_task_refused_by_the_agents_rules_is_told_that_a_takeover_lifts_them()
+    {
+        // SafeDefault: an item owned by a key keeps the key's rules, and a write needs a confirmation nobody can give.
+        var f = Build();
+        f.Keys.Data.ApiKeys.Add(new McpApiKeyConfig { Id = "k1", Name = "ci", PermissionLevel = "admin" });
+        var notify = new FakeNotifications();
+        var executor = new TaskExecutor(new FakeDocker(), null!, null!, null!, null!, f.Runner,
+            NullLogger<TaskExecutor>.Instance, notify: notify);
+        var task = new ScheduledTaskEntity
+        {
+            TaskId = "t2", Name = "ci", TaskType = ScheduledTaskType.ContainerRestart,
+            TargetId = "web-1", CreatedBy = "key:k1", CreatedVia = "key:k1",
+        };
+
+        var (success, _) = await executor.ExecuteAsync(task);
+
+        Assert.False(success);
+        var info = Assert.Single(notify.Events).ImageInfo;
+        Assert.Contains("rules of the agent or key", info);
+        Assert.Contains("take it over", info);
+        Assert.DoesNotContain("does not change this refusal", info);
+    }
+
+    /// <summary>The gateway's own sentence for a switched-off capability, through the real gateway and executor: the
+    /// advice recognises it (whoever owns the task) and names Settings → MCP, never a sign-in or a takeover. The runner
+    /// sees the same Settings → MCP as the gateway (as in production), and a switch is no lost authority: the task stays
+    /// on.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // an unverified owner: the switch is checked first, signing in would not help
+    public async Task A_switched_off_capability_is_named_in_the_notification_through_the_real_gateway(bool unverified)
+    {
+        var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
+        var switchedOff = new SwitchedOff("container.restart");
+        var gateway = new MutationGateway(new CapabilityCatalog(), AgentToolTestHelpers.Policy(store),
+            new AgentToolTestHelpers.NullMutationAudit(), [], NullLogger<MutationGateway>.Instance,
+            approvals: new ApprovalGate(new ApprovalStore(), store), overrides: switchedOff,
+            targets: TestTargets.Resolver());
+        var f = Build(requireOwner: true, gateway: gateway, overrides: switchedOff);
+        f.Whitelist.Allowed.Add(Ops);
+        f.Roles.Map[Ops] = AppRole.Operator;
+        if (unverified) f.Accounts.Unverified.Add(Ops);
+        var notify = new FakeNotifications();
+        var executor = new TaskExecutor(new FakeDocker(), null!, null!, null!, null!, f.Runner,
+            NullLogger<TaskExecutor>.Instance, notify: notify);
+        var task = new ScheduledTaskEntity
+        {
+            TaskId = "t1", Name = "nightly", TaskType = ScheduledTaskType.ContainerRestart,
+            TargetId = "web-1", CreatedBy = OpsId, CreatedVia = OpsId, Enabled = true,
+        };
+
+        var (success, _) = await executor.ExecuteAsync(task);
+
+        Assert.False(success);
+        Assert.True(task.Enabled);
+        Assert.Null(f.Runner.LostAuthority(TaskExecutor.ActorOf(task), "container.restart"));
+        var info = Assert.Single(notify.Events).ImageInfo;
+        Assert.DoesNotContain("Suspended", info);
+        Assert.Contains("is disabled in Settings → MCP", info);
+        Assert.Contains("switch the capability on in Settings → MCP", info);
+        Assert.DoesNotContain("signed in", info);
+    }
+
+    /// <summary>Settings → MCP with one capability switched off.</summary>
+    private sealed class SwitchedOff(string capabilityId) : ICapabilityOverrides
+    {
+        public CapabilityAvailability Resolve(Capability capability) =>
+            new(capability.Id != capabilityId, capability.RequiredLevel);
+        public CapabilityAvailability ResolveTool(string toolName, string codeLevel) => new(true, codeLevel);
+    }
+
+    [Fact]
+    public void The_owner_state_is_unknown_when_the_owner_store_cannot_be_read()
+    {
+        var f = WithOperator(requireOwner: true);
+        f.Accounts.Unreadable = true;
+
+        Assert.Null(f.Runner.OwnerStateOf(Task1));
+        Assert.Equal(OwnerState.Active, f.Runner.OwnerStateOf(new AutomationActor("task:t0", "Scheduled task 'old'", null)));
     }
 
     [Theory]

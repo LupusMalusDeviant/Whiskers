@@ -5000,6 +5000,21 @@ Dies ERSETZT ALLE aktuellen Daten (Datenbank, Konfiguration, Schlüssel), erstel
   <data name="ScheduledTasksView_Snackbar_NoOwner" xml:space="preserve">
     <value>Eine geplante Aufgabe braucht einen Besitzer: Melde dich mit einem Konto an, das eine E-Mail-Adresse hat.</value>
   </data>
+  <data name="ScheduledTasksView_Dialog_NeedsRole" xml:space="preserve">
+    <value>Diese Aufgabe anzulegen braucht die Rolle {0} (deine Rolle: {1}).</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_NotSaved" xml:space="preserve">
+    <value>Die Aufgabe wurde nicht gespeichert.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_UnanalysableHint" xml:space="preserve">
+    <value>Whiskers sieht nicht, was dieser Befehl ausführt (ein Skript, einen Interpreter oder etwas, das erst beim Lauf entsteht), und kann ihn deshalb nicht auf geschützte Ressourcen prüfen. Solange etwas geschützt ist, lässt sich eine neue Aufgabe damit nicht speichern. Schreib die Schritte als einfache Befehle. Ein Skript unter Guardrails → Freigegebene Skripte wird beim Lauf geprüft, aber eine neue Aufgabe, die es aufruft, lässt sich vorerst ebenfalls nicht speichern.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_RetentionNeedsRole" xml:space="preserve">
+    <value>Backups aufzubewahren (Max. Backups über 0) löscht ältere und braucht die Rolle {0}. Mit 0 wird kein Backup gelöscht, und deine Rolle reicht.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_CapabilityDisabled" xml:space="preserve">
+    <value>„{0}“ ist unter Einstellungen → MCP abgeschaltet; im Moment kann niemand diese Aufgabe anlegen.</value>
+  </data>
   <data name="GuardrailsView_FailClosed_Reason" xml:space="preserve">
     <value>Grund: {0}</value>
   </data>

@@ -151,6 +151,14 @@ public sealed class ProtectedResourceRule : IGuardrailRule
 {
     public const string RuleId = "protected-resource";
 
+    /// <summary>The words every reason for an unanalysable argument carries (INV-24), so a page or a notification can
+    /// tell that refusal from a named protected resource without parsing anything else.</summary>
+    public const string UnanalysableMarker = "cannot be checked for protected resources";
+
+    /// <summary>The words of the unanalysable reason for an argument that builds what it acts on at run time (rather
+    /// than calling hidden code: a script, an interpreter, a recipe).</summary>
+    public const string RunTimeMarker = "it builds what it acts on at run time";
+
     public string Id => RuleId;
 
     public GuardrailVerdict Evaluate(GuardrailRequest request, out string reason)
@@ -254,9 +262,9 @@ public sealed class ProtectedResourceRule : IGuardrailRule
     private static string Describe(ProtectedResourceMatcher.Hit hit) =>
         hit.UnanalyzableArgument is { } argument
             ? hit.RunsHiddenCode
-                ? $"The '{argument}' cannot be checked for protected resources (it runs a script, an interpreter or " +
+                ? $"The '{argument}' {UnanalysableMarker} (it runs a script, an interpreter or " +
                   "a recipe whose content is not shown here)."
-                : $"The '{argument}' cannot be checked for protected resources (it builds what it acts on at run time)."
+                : $"The '{argument}' {UnanalysableMarker} ({RunTimeMarker})."
             : hit.InFreeText
                 ? $"The '{hit.Argument}' touches a protected resource (pattern '{hit.Pattern}')."
                 : $"'{hit.Value}' is a protected resource (pattern '{hit.Pattern}').";

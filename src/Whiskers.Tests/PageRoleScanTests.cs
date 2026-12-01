@@ -127,6 +127,11 @@ public class PageRoleScanTests
         ("ScheduledTasksView.razor", "RunNowRole", "? Whiskers.Services.Mutations.CapabilityCatalog.RoleFor(scheduler.LevelToRun(task))"),
         ("ScheduledTasksView.razor", "RunNowRole", ": AppRole.Admin;"),
         ("ScheduledTasksView.razor", "RunNowRole", "return AppRole.Admin;"),
+        // The create dialog's notice: scheduler.create's requirement from the same resolver (LevelToCreate), Admin when
+        // it cannot answer. Display only; the click is checked by RequireAsync and decided by the gateway.
+        ("ScheduledTasksView.razor", "CreateRoleOf", "? Whiskers.Services.Mutations.CapabilityCatalog.RoleFor(scheduler.LevelToCreate(task))"),
+        ("ScheduledTasksView.razor", "CreateRoleOf", ": AppRole.Admin;"),
+        ("ScheduledTasksView.razor", "CreateRoleOf", "return AppRole.Admin;"),
     ];
 
     /// <summary>Listed lines that are data, not checks — form defaults, a parameter's fail-closed default, the RoleGuard

@@ -261,6 +261,36 @@ public partial class ApprovalSeparationOfDutyTests
             Args(new { taskType = "ContainerRestart", targetId = "web" }), CancellationToken.None));
     }
 
+    /// <summary>What the create dialog shows before the click: scheduler.create's own level (with Settings → MCP) and
+    /// what the task performs, the stricter one — as the gateway decides the create.</summary>
+    [Theory]
+    [InlineData(ScheduledTaskType.ContainerRestart, null, null, McpPermissionLevels.Write)]
+    [InlineData(ScheduledTaskType.ContainerRestart, "scheduler.create", McpPermissionLevels.Admin, McpPermissionLevels.Admin)]
+    [InlineData(ScheduledTaskType.Cleanup, "scheduler.create", McpPermissionLevels.Admin, McpPermissionLevels.Admin)]
+    [InlineData(ScheduledTaskType.CustomCommand, null, null, McpPermissionLevels.Admin)]
+    [InlineData(ScheduledTaskType.ContainerRestart, "container.restart", McpPermissionLevels.Admin, McpPermissionLevels.Admin)]
+    public void The_level_to_create_is_the_stricter_of_the_create_and_what_the_task_performs(ScheduledTaskType type,
+        string? raised, string? to, string expected)
+    {
+        var resolver = new SchedulerRequirementResolver(Catalog,
+            new Services(null, raised is null ? null : new Overrides(raised, true, to!)));
+
+        Assert.Equal(expected, resolver.LevelToCreate(new ScheduledTaskEntity { TaskType = type }));
+    }
+
+    [Theory]
+    [InlineData("scheduler.create")]
+    [InlineData("host.exec")]
+    public void A_switched_off_create_or_underlying_capability_refuses_the_create(string capabilityId)
+    {
+        var resolver = new SchedulerRequirementResolver(Catalog,
+            new Services(null, new Overrides(capabilityId, false, McpPermissionLevels.Admin)));
+
+        var ex = Assert.Throws<CapabilityDisabledException>(() =>
+            resolver.LevelToCreate(new ScheduledTaskEntity { TaskType = ScheduledTaskType.CustomCommand }));
+        Assert.Equal(capabilityId, ex.Capability.Id);
+    }
+
     public class SchedulerProxy : DispatchProxy
     {
         private List<ScheduledTaskEntity> _tasks = [];

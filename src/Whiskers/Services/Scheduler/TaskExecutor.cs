@@ -93,7 +93,8 @@ public class TaskExecutor : ITaskExecutor
                         case Suspension.Failed:
                             // Still on, and every run is refused: an admin must hear about it all the same.
                             await NotifyRefusedAsync(task, $"{lost}. Switching the task off failed, so it is still on " +
-                                                           $"and every run is refused. {reason}");
+                                                           $"and every run is refused. {reason}",
+                                RefusalAdvice(task, new RefusalCause(OwnerLostAuthority: true, OwnerState.Active, [], null, reason)));
                             return (false, $"Refused: {lost}; switching the task off failed. {reason}");
                         default:
                             _logger.LogWarning("Scheduled task {Name} was refused ({Reason}); it has a new owner since " +
@@ -101,7 +102,10 @@ public class TaskExecutor : ITaskExecutor
                             return (false, reason);
                     }
                 }
-                await NotifyRefusedAsync(task, reason);
+                // The owner still holds their authority: the notification advises from what refused the run (a rule
+                // that binds every owner, the agent's rules a takeover would lift, an owner not yet verified).
+                await NotifyRefusedAsync(task, reason, RefusalAdvice(task, new RefusalCause(OwnerLostAuthority: false,
+                    _automation.OwnerStateOf(ActorOf(task)), refusal.MatchedRules, refusal.ReasonCode, reason)));
             }
             return result;
         }
@@ -506,6 +510,9 @@ public class TaskExecutor : ITaskExecutor
     {
         public string? Reason { get; set; }
         public List<string> Capabilities { get; } = [];
+        /// <summary>The policy rules and the reason code of the first refusal, for the notification's advice.</summary>
+        public List<string> MatchedRules { get; } = [];
+        public string? ReasonCode { get; set; }
         /// <summary>The run asked the gateway (<c>RunGatedAsync</c>): its event is the gateway's.</summary>
         public bool ReachedGateway { get; set; }
         /// <summary>The run was refused before its decision and that refusal was handed to the gateway.</summary>
@@ -553,7 +560,12 @@ public class TaskExecutor : ITaskExecutor
                 var message = $"Refused: {outcome.Reason}";
                 if (RefusalOfRun.Value is { } box)
                 {
-                    box.Reason ??= message;
+                    if (box.Reason is null)
+                    {
+                        box.Reason = message;
+                        box.MatchedRules.AddRange(outcome.MatchedRules ?? []);
+                        box.ReasonCode = outcome.ReasonCode;
+                    }
                     box.Capabilities.Add(capabilityId);
                 }
                 return message;
@@ -621,7 +633,86 @@ public class TaskExecutor : ITaskExecutor
         }
     }
 
-    private async Task NotifyRefusedAsync(ScheduledTaskEntity task, string reason)
+    /// <summary>What refused a run, as far as the notification's advice needs it.</summary>
+    /// <param name="OwnerLostAuthority">The owner lost their account, sign-in, key or level (PC-D6).</param>
+    /// <param name="OwnerState">The owner's state; <c>null</c> when it could not be read.</param>
+    /// <param name="MatchedRules">The policy rules that decided the refusal (empty when policy did not decide it).</param>
+    /// <param name="ReasonCode">The gateway's reason code, if any.</param>
+    /// <param name="Reason">The refusal's text.</param>
+    internal sealed record RefusalCause(bool OwnerLostAuthority, OwnerState? OwnerState,
+        IReadOnlyCollection<string> MatchedRules, string? ReasonCode, string Reason);
+
+    /// <summary>The rules that bind every owner, a person included (PC-D1: the kill switch, protected resources, the
+    /// second approver for trusted scripts). A refusal by one of them stays whoever owns the task. The principal
+    /// ceiling is not one: it is the owner's own level and tool list, which a takeover by an admin replaces.</summary>
+    private static readonly string[] RulesForEveryOwner =
+    [
+        Whiskers.Configuration.KillSwitchExemptions.RuleId,
+        Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId, Whiskers.Services.Guardrails.TrustedScriptApprovalRule.RuleId,
+    ];
+
+    /// <summary>The rule that holds a run to its owner's level and tool list.</summary>
+    private const string PrincipalCeilingRule = "principal-ceiling";
+
+    /// <summary>A task owned by a key, created by an agent, or whose provenance was never recorded runs under the
+    /// agent's rules (R1-04, <c>GuardrailMutationPolicy</c>); a takeover by an admin records a person and lifts them.</summary>
+    internal static bool RunsUnderAgentRules(ScheduledTaskEntity task) =>
+        !string.IsNullOrWhiteSpace(task.CreatedBy)
+        && (PrincipalIds.KeyIdOf(task.CreatedBy) is not null
+            || string.IsNullOrWhiteSpace(task.CreatedVia)
+            || task.CreatedVia.StartsWith(PrincipalIds.AgentPrefix, StringComparison.Ordinal));
+
+    /// <summary>The whole reason of a run refused because its capability is switched off in Settings → MCP, as the
+    /// gateway writes it (<c>'&lt;tool&gt;' is disabled in Settings → MCP.</c>). Matched as a whole, so a task or owner
+    /// name that quotes the words cannot pass for it.</summary>
+    private static readonly System.Text.RegularExpressions.Regex SwitchedOffReason = new(
+        @"\ARefused: '[^'\r\n]+' is disabled in Settings → MCP\.\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+
+    /// <summary>What an admin can do about a refused run, from what refused it. A takeover is advised where it helps
+    /// (a lost or unverified owner, the owner's own ceiling, the agent's rules); a refusal by a rule that binds every
+    /// owner or a switched-off capability says that a takeover changes nothing. Tasks cannot be edited, and a new task
+    /// that calls a trusted script cannot be saved yet (contract 0024 is a draft), so the advice never tells anyone to
+    /// delete a task in order to create it again. Empty when the reason says it all.</summary>
+    internal static string RefusalAdvice(ScheduledTaskEntity task, RefusalCause cause)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(cause);
+        if (cause.OwnerLostAuthority) return "An admin can take it over in Scheduled tasks.";
+        if (cause.OwnerState is null)
+            return "Whiskers could not read the authority of the task's owner; the task runs again once it can.";
+        // A switched-off capability is checked by the gateway before the owner's level: neither signing in nor a
+        // takeover switches it on.
+        if (cause.ReasonCode == MutationReasonCodes.UnderlyingCapabilityDisabled
+            || SwitchedOffReason.IsMatch(cause.Reason))
+            return "Taking the task over does not change this refusal: an admin must switch the capability on in " +
+                   "Settings → MCP.";
+        if (cause.OwnerState == OwnerState.Unverified)
+            return "It runs again once its owner has signed in once; an admin can also take it over in Scheduled tasks.";
+        if (cause.MatchedRules.Contains(PrincipalCeilingRule, StringComparer.Ordinal))
+            return "The owner's level or tool list does not cover this run. An admin can take it over in Scheduled tasks.";
+        var bindsEveryOwner = cause.MatchedRules.Any(r => RulesForEveryOwner.Contains(r, StringComparer.Ordinal));
+        if (!bindsEveryOwner && cause.MatchedRules.Count > 0 && RunsUnderAgentRules(task))
+            return "The task runs under the rules of the agent or key that created it. An admin can take it over in " +
+                   "Scheduled tasks; it then runs under the rules for a person.";
+        if (!bindsEveryOwner) return "";
+        if (task.TaskType == ScheduledTaskType.CustomCommand
+            && cause.MatchedRules.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RuleId, StringComparer.Ordinal)
+            && cause.Reason.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.UnanalysableMarker, StringComparison.Ordinal))
+            // Contract 0022 lets the run of a listed script call pass. A new task that calls one cannot be saved yet
+            // (contract 0024 is a draft), so the advice never tells anyone to delete a task in order to re-create it.
+            return cause.Reason.Contains(Whiskers.Services.Guardrails.ProtectedResourceRule.RunTimeMarker, StringComparison.Ordinal)
+                ? "Taking the task over does not change this refusal. A command that builds a value at run time cannot " +
+                  "run while anything is protected, and tasks cannot be edited. A new task with plain commands can be " +
+                  "saved; a new task that calls a trusted script cannot be saved yet, so keep this one until it can."
+                : "Taking the task over does not change this refusal. If the command calls a script by its path, list " +
+                  "exactly that call under Guardrails → Trusted scripts; this task's scheduled runs then pass, with no " +
+                  "need to create it again.";
+        return "Taking the task over does not change this refusal: it comes from a rule that binds every owner (the kill " +
+               "switch, a protected resource). Tasks cannot be edited; a different target means a new task.";
+    }
+
+    private async Task NotifyRefusedAsync(ScheduledTaskEntity task, string reason, string advice)
     {
         _logger.LogWarning("Scheduled task {Name} was refused: {Reason}", task.Name, reason);
         if (_notify is null) return;
@@ -632,7 +723,7 @@ public class TaskExecutor : ITaskExecutor
                 EventType = NotificationEventTypes.AutomationRefused,
                 ThrottleSubject = NotificationThrottleSubjects.Task(task.Id),
                 ContainerName = task.TargetName ?? task.Name,
-                ImageInfo = $"Scheduled task \"{task.Name}\" did not run. {reason} An admin can take it over in Scheduled tasks.",
+                ImageInfo = $"Scheduled task \"{task.Name}\" did not run. {reason} {advice}".TrimEnd(),
             });
         }
         catch (Exception ex)

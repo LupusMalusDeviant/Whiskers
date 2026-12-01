@@ -5000,6 +5000,21 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
   <data name="ScheduledTasksView_Snackbar_NoOwner" xml:space="preserve">
     <value>A scheduled task needs an owner: sign in with an account that has an email address.</value>
   </data>
+  <data name="ScheduledTasksView_Dialog_NeedsRole" xml:space="preserve">
+    <value>Creating this task needs the {0} role (your role: {1}).</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_NotSaved" xml:space="preserve">
+    <value>The task was not saved.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_UnanalysableHint" xml:space="preserve">
+    <value>Whiskers cannot see what this command runs (a script, an interpreter or something built at run time), so it cannot check it for protected resources, and a new task with it cannot be saved while anything is protected. Write the steps as plain commands. A script listed under Guardrails → Trusted scripts is checked when it runs, but a new task that calls one cannot be saved yet either.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_RetentionNeedsRole" xml:space="preserve">
+    <value>Keeping backups (Max backups above 0) deletes older ones and needs the {0} role. With 0, no backup is deleted and your role is enough.</value>
+  </data>
+  <data name="ScheduledTasksView_Dialog_CapabilityDisabled" xml:space="preserve">
+    <value>'{0}' is switched off in Settings → MCP; nobody can create this task right now.</value>
+  </data>
   <data name="GuardrailsView_FailClosed_Reason" xml:space="preserve">
     <value>Reason: {0}</value>
   </data>
