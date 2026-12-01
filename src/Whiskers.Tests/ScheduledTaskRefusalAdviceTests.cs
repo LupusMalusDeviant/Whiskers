@@ -100,7 +100,7 @@ public class ScheduledTaskRefusalAdviceTests
     public void A_switched_off_capability_wins_over_an_unverified_owner()
     {
         var advice = RefusalAdvice(Task(ScheduledTaskType.ContainerRestart),
-            Cause("'restart_container' is disabled in Settings → MCP.", [], OwnerState.Unverified));
+            Cause("Refused: 'restart_container' is disabled in Settings → MCP.", [], OwnerState.Unverified));
 
         Assert.Contains("Settings → MCP", advice);
         Assert.DoesNotContain("signed in", advice);
@@ -134,7 +134,20 @@ public class ScheduledTaskRefusalAdviceTests
     [Fact]
     public void A_switched_off_capability_is_not_lifted_by_a_takeover() =>
         Assert.Contains("does not change this refusal", RefusalAdvice(Task(ScheduledTaskType.ContainerRestart, "key:k1", "key:k1"),
-            Cause("'restart_container' is disabled in Settings → MCP.", [])));
+            Cause("Refused: 'restart_container' is disabled in Settings → MCP.", [])));
+
+    [Fact]
+    public void A_task_name_that_quotes_the_settings_words_is_not_taken_for_a_switched_off_capability()
+    {
+        // The level refusal names the principal, and so the task: a name with the words must not pass for the gateway's
+        // own sentence.
+        var advice = RefusalAdvice(Task(ScheduledTaskType.ContainerRestart), Cause(
+            "Refused: 'container.restart' requires 'write'; Scheduled task 'x is disabled in Settings → MCP.' (owner ops) " +
+            "holds 'read'.", [], OwnerState.Unverified));
+
+        Assert.Contains("signed in once", advice);
+        Assert.DoesNotContain("switch the capability on", advice);
+    }
 
     [Fact]
     public void A_refusal_whose_reason_says_it_all_gets_no_advice() =>

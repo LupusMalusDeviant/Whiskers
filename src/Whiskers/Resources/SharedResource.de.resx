@@ -5001,7 +5001,7 @@ Dies ERSETZT ALLE aktuellen Daten (Datenbank, Konfiguration, Schlüssel), erstel
     <value>Eine geplante Aufgabe braucht einen Besitzer: Melde dich mit einem Konto an, das eine E-Mail-Adresse hat.</value>
   </data>
   <data name="ScheduledTasksView_Dialog_NeedsRole" xml:space="preserve">
-    <value>Diese Art von Aufgabe braucht die Rolle {0} (deine Rolle: {1}).</value>
+    <value>Diese Aufgabe anzulegen braucht die Rolle {0} (deine Rolle: {1}).</value>
   </data>
   <data name="ScheduledTasksView_Dialog_NotSaved" xml:space="preserve">
     <value>Die Aufgabe wurde nicht gespeichert.</value>
@@ -5013,7 +5013,7 @@ Dies ERSETZT ALLE aktuellen Daten (Datenbank, Konfiguration, Schlüssel), erstel
     <value>Backups aufzubewahren (Max. Backups über 0) löscht ältere und braucht die Rolle {0}. Mit 0 wird kein Backup gelöscht, und deine Rolle reicht.</value>
   </data>
   <data name="ScheduledTasksView_Dialog_CapabilityDisabled" xml:space="preserve">
-    <value>Diese Art von Aufgabe ist unter Einstellungen → MCP abgeschaltet; im Moment kann niemand sie anlegen.</value>
+    <value>„{0}“ ist unter Einstellungen → MCP abgeschaltet; im Moment kann niemand diese Aufgabe anlegen.</value>
   </data>
   <data name="GuardrailsView_FailClosed_Reason" xml:space="preserve">
     <value>Grund: {0}</value>

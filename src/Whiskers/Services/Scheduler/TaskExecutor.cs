@@ -662,10 +662,18 @@ public class TaskExecutor : ITaskExecutor
             || string.IsNullOrWhiteSpace(task.CreatedVia)
             || task.CreatedVia.StartsWith(PrincipalIds.AgentPrefix, StringComparison.Ordinal));
 
+    /// <summary>The whole reason of a run refused because its capability is switched off in Settings → MCP, as the
+    /// gateway writes it (<c>'&lt;tool&gt;' is disabled in Settings → MCP.</c>). Matched as a whole, so a task or owner
+    /// name that quotes the words cannot pass for it.</summary>
+    private static readonly System.Text.RegularExpressions.Regex SwitchedOffReason = new(
+        @"^Refused: '[^'\r\n]+' is disabled in Settings → MCP\.$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+
     /// <summary>What an admin can do about a refused run, from what refused it. A takeover is advised where it helps
-    /// (a lost or unverified owner, the agent's rules); a refusal by a rule that binds every owner says that a takeover
-    /// changes nothing. Tasks cannot be edited, so a different command or target means deleting and creating the task
-    /// again. Empty when the reason says it all.</summary>
+    /// (a lost or unverified owner, the owner's own ceiling, the agent's rules); a refusal by a rule that binds every
+    /// owner or a switched-off capability says that a takeover changes nothing. Tasks cannot be edited, and a new task
+    /// that calls a trusted script cannot be saved yet (contract 0024 is a draft), so the advice never tells anyone to
+    /// delete a task in order to create it again. Empty when the reason says it all.</summary>
     internal static string RefusalAdvice(ScheduledTaskEntity task, RefusalCause cause)
     {
         ArgumentNullException.ThrowIfNull(task);
@@ -676,7 +684,7 @@ public class TaskExecutor : ITaskExecutor
         // A switched-off capability is checked by the gateway before the owner's level: neither signing in nor a
         // takeover switches it on.
         if (cause.ReasonCode == MutationReasonCodes.UnderlyingCapabilityDisabled
-            || cause.Reason.Contains("Settings → MCP", StringComparison.Ordinal))
+            || SwitchedOffReason.IsMatch(cause.Reason))
             return "Taking the task over does not change this refusal: an admin must switch the capability on in " +
                    "Settings → MCP.";
         if (cause.OwnerState == OwnerState.Unverified)

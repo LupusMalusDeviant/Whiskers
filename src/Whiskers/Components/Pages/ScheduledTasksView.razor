@@ -294,10 +294,10 @@ else
 
             @* What this task type needs, known before the click: the gateway holds the create to the same resolver
                (R1-05). A switched-off capability is named as such, not as a role. *@
-            @if (FormCapabilityDisabled)
+            @if (FormSwitchedOffCapability is { } switchedOff)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-test="create-disabled">
-                    @L["ScheduledTasksView_Dialog_CapabilityDisabled"]
+                    @L["ScheduledTasksView_Dialog_CapabilityDisabled", switchedOff]
                 </MudAlert>
             }
             else if (CreateRole > _role && CreateRoleWithoutRetention <= _role)
@@ -327,7 +327,7 @@ else
         <DialogActions>
             <MudButton OnClick="@(() => _showDialog = false)">@L["ScheduledTasksView_Button_Cancel"]</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateTask"
-                       Disabled="@(!CanCreate || _role < CreateRole || FormCapabilityDisabled)">@L["ScheduledTasksView_Button_Create"]</MudButton>
+                       Disabled="@(!CanCreate || _role < CreateRole || FormSwitchedOffCapability is not null)">@L["ScheduledTasksView_Button_Create"]</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -385,25 +385,26 @@ else
             { ["maxBackups"] = maxBackups.ToString() }) : null,
     };
 
-    /// <summary>Creating tasks, or a capability the form's task performs, is switched off in Settings → MCP: nobody can
-    /// create it, so the dialog says that instead of naming a role.</summary>
-    private bool FormCapabilityDisabled
+    /// <summary>The switched-off capability (its MCP tool name where it has one) when creating tasks, or a capability
+    /// the form's task performs, is off in Settings → MCP: nobody can create it, so the dialog names that switch
+    /// instead of a role. <c>null</c> when nothing is switched off.</summary>
+    private string? FormSwitchedOffCapability
     {
         get
         {
-            if (Requirements is not Whiskers.Services.Mutations.SchedulerRequirementResolver scheduler) return false;
+            if (Requirements is not Whiskers.Services.Mutations.SchedulerRequirementResolver scheduler) return null;
             try
             {
                 _ = scheduler.LevelToCreate(FormTask(_formMaxBackups));
-                return false;
+                return null;
             }
-            catch (Whiskers.Services.Mutations.CapabilityDisabledException)
+            catch (Whiskers.Services.Mutations.CapabilityDisabledException disabled)
             {
-                return true;
+                return disabled.Capability.McpTool ?? disabled.Capability.Id;
             }
             catch (Exception)
             {
-                return false;   // CreateRoleOf holds anything else to Admin
+                return null;   // CreateRoleOf holds anything else to Admin
             }
         }
     }

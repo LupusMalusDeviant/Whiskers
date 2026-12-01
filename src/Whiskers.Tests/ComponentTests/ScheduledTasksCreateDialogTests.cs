@@ -141,17 +141,24 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         dialog.WaitForAssertion(() => Assert.Empty(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
     }
 
-    [Fact]
-    public async Task Switched_off_task_creation_is_named_for_every_type()
+    /// <summary>The switch is named before any role: an Operator on a type that needs Admin sees the switch, not the
+    /// role, since no role would let anybody create it.</summary>
+    [Theory]
+    [InlineData(AppRole.Admin, "ScheduledTasksView_TaskType_Cleanup", null)]
+    [InlineData(AppRole.Operator, "ScheduledTasksView_TaskType_CustomCommand", "df -h")]
+    public async Task Switched_off_task_creation_is_named_for_every_type(AppRole role, string type, string? command)
     {
         _overrides.Disabled.Add("scheduler.create");
+        _user.Role = role;
         var dialog = await OpenDialog();
-        await PickType(dialog, "ScheduledTasksView_TaskType_Cleanup");
+        await PickType(dialog, type);
         await Type(dialog, "ScheduledTasksView_Field_Name", "nightly");
+        if (command is not null) await Type(dialog, "ScheduledTasksView_Field_Command", command);
 
         dialog.WaitForAssertion(() =>
         {
             Assert.Single(dialog.FindAll("[data-test='create-disabled']"));
+            Assert.Empty(dialog.FindAll("[data-test='create-role']"));
             Assert.True(CreateButton(dialog)!.HasAttribute("disabled"));
         }, TimeSpan.FromSeconds(10));
     }

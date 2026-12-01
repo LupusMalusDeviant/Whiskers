@@ -5001,7 +5001,7 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
     <value>A scheduled task needs an owner: sign in with an account that has an email address.</value>
   </data>
   <data name="ScheduledTasksView_Dialog_NeedsRole" xml:space="preserve">
-    <value>This task type needs the {0} role (your role: {1}).</value>
+    <value>Creating this task needs the {0} role (your role: {1}).</value>
   </data>
   <data name="ScheduledTasksView_Dialog_NotSaved" xml:space="preserve">
     <value>The task was not saved.</value>
@@ -5013,7 +5013,7 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
     <value>Keeping backups (Max backups above 0) deletes older ones and needs the {0} role. With 0, no backup is deleted and your role is enough.</value>
   </data>
   <data name="ScheduledTasksView_Dialog_CapabilityDisabled" xml:space="preserve">
-    <value>This task type is switched off in Settings → MCP; nobody can create it right now.</value>
+    <value>'{0}' is switched off in Settings → MCP; nobody can create this task right now.</value>
   </data>
   <data name="GuardrailsView_FailClosed_Reason" xml:space="preserve">
     <value>Reason: {0}</value>
