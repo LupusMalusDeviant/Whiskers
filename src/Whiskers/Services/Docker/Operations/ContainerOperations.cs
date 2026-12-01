@@ -253,7 +253,9 @@ internal sealed class ContainerOperations
             ? CpuSampler.Percent(key, usage.TotalUsage, cpu.SystemCpuUsage, cpu.OnlineCpus)
             : null;
 
-    /// <summary>One stats reading under the budget, deserialized; null for an empty answer.</summary>
+    /// <summary>One stats reading under the budget, deserialized; null for an empty answer. <paramref name="ct"/> is
+    /// the reading's deadline: it bounds the request, the wait for a slot and — for a connect deaf to its token — the
+    /// wait for the request itself (ServerBudget).</summary>
     private async Task<DockerStatsResponse?> ReadStatsAsync(string containerId, string? serverId,
         ContainerStatsParameters parameters, CancellationToken ct)
     {
@@ -269,14 +271,20 @@ internal sealed class ContainerOperations
                 using var reader = new StreamReader(response);
                 return await reader.ReadToEndAsync(ct);
             },
-            singleFlightKey: $"stats:{containerId}");
+            singleFlightKey: $"stats:{containerId}", deadline: ct);
 #pragma warning restore CS0618
         return string.IsNullOrWhiteSpace(json)
             ? null
             : System.Text.Json.JsonSerializer.Deserialize<DockerStatsResponse>(json, StatsJsonOptions);
     }
 
-    public async Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId = null)
+    public Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId = null) =>
+        GetContainerStatsAsync(containerId, serverId, CancellationToken.None);
+
+    /// <summary>As above, within <paramref name="serverDeadline"/> as well (a caller's deadline about the server, such
+    /// as the system-info probe's): the reading never outlasts it, nor its own five seconds.</summary>
+    internal async Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId,
+        CancellationToken serverDeadline)
     {
         var cacheKey = $"stats:{serverId ?? "local"}:{containerId}";
         if (_statsCache.TryGetValue(cacheKey, out ContainerStats? cached))
@@ -284,7 +292,8 @@ internal sealed class ContainerOperations
 
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(serverDeadline);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
             // Plan-0001 WP6.3: under the budget. The metrics collector asks this for every container every
             // 30 seconds — across a fleet that is the single largest source of steady Docker traffic Whiskers
             // produces, and it was entirely invisible to the cap and the circuit breaker.

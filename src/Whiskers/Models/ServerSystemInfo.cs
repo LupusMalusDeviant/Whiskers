@@ -18,6 +18,11 @@ public class ServerSystemInfo
     public double MemoryUsedPercent => MemoryTotalBytes > 0 ? (double)MemoryUsedBytes / MemoryTotalBytes * 100 : 0;
     public double CpuUsagePercent { get; set; }
 
+    /// <summary>Whether <see cref="CpuUsagePercent"/> and <see cref="MemoryUsedBytes"/> were measured. False when the
+    /// host-load source had no complete answer (a container-stats sum with containers missing, a TSDB without data):
+    /// both then read 0 and must be shown as unknown, never recorded or judged.</summary>
+    public bool HostLoadKnown { get; set; } = true;
+
     // Docker Info
     public string DockerVersion { get; set; } = "";
     public int ContainersRunning { get; set; }

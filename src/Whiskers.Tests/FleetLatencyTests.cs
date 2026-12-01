@@ -241,6 +241,27 @@ public class FleetLatencyTests
         public ValueTask DisposeAsync() { Disposed++; return ValueTask.CompletedTask; }
     }
 
+    private sealed class AsyncOnly : IAsyncDisposable
+    {
+        public int Disposed;
+        public ValueTask DisposeAsync() { Disposed++; return ValueTask.CompletedTask; }
+    }
+
+    /// <summary>Exactly <paramref name="slots"/> permits are free: that many calls hold a slot at once, one more queues
+    /// until its deadline. A leaked or doubled release shows here, where a single follow-up call would not see it.</summary>
+    private static async Task AssertFreeSlots(ServerBudget budget, string server, int slots)
+    {
+        var hold = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holders = Enumerable.Range(0, slots).Select(_ => budget.RunAsync(server, () => hold.Task)).ToList();
+        await WaitUntil(() => budget.Snapshot(server).InteractiveInFlight == slots);
+        using var extra = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        await Assert.ThrowsAsync<BudgetSaturatedException>(() =>
+            budget.RunAsync(server, () => Task.FromResult(0), deadline: extra.Token));
+        hold.SetResult(0);
+        await Task.WhenAll(holders);
+        Assert.Equal(0, budget.Snapshot(server).InteractiveInFlight);
+    }
+
     [Fact]
     public async Task A_result_that_arrives_after_its_caller_gave_up_is_disposed_and_its_slot_freed_once()
     {
@@ -255,9 +276,112 @@ public class FleetLatencyTests
 
         await WaitUntil(() => budget.Snapshot("host").InteractiveInFlight == 0);
         Assert.Equal(1, stream.Disposed);
-        // Exactly one release: both slots are free, a third call would not fit.
-        Assert.Equal(1, await budget.RunAsync("host", () => Task.FromResult(1)));
-        Assert.Equal(0, budget.Snapshot("host").InteractiveInFlight);
+        await AssertFreeSlots(budget, "host", 2);
+    }
+
+    [Theory]
+    [InlineData(false)]   // ends with a result that only disposes asynchronously
+    [InlineData(true)]    // ends with a failure
+    public async Task An_operation_that_ends_together_with_its_deadline_is_cleaned_up_and_released_once(bool fails)
+    {
+        // The race of Codex round 1 (L6): the operation completes inside the deadline's own cancellation, after the
+        // budget's wait was cancelled and before its catch runs. Callbacks of a token run in reverse order of
+        // registration, so the operation's (registered first) runs after the wait's.
+        var budget = Budget(interactive: 2);
+        using var deadline = new CancellationTokenSource();
+        var owned = new AsyncOnly();
+        var run = budget.RunAsync("host", () =>
+        {
+            var tcs = new TaskCompletionSource<AsyncOnly>();
+            deadline.Token.Register(() =>
+            {
+                if (fails) tcs.SetException(new System.Net.Sockets.SocketException(104));
+                else tcs.SetResult(owned);
+            });
+            return tcs.Task;
+        }, deadline: deadline.Token);
+
+        deadline.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        await WaitUntil(() => budget.Snapshot("host").InteractiveInFlight == 0);
+        if (!fails) Assert.Equal(1, owned.Disposed);
+        await AssertFreeSlots(budget, "host", 2);
+    }
+
+    [Fact]
+    public async Task A_late_failure_of_an_abandoned_call_is_observed()
+    {
+        var unobserved = 0;
+        EventHandler<UnobservedTaskExceptionEventArgs> count = (_, e) =>
+        {
+            if (e.Exception.InnerExceptions.Any(x => x.Message == "late failure of an abandoned call"))
+                Interlocked.Increment(ref unobserved);
+        };
+        TaskScheduler.UnobservedTaskException += count;
+        try
+        {
+            await AbandonAFailingCall();
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            Assert.Equal(0, unobserved);
+        }
+        finally { TaskScheduler.UnobservedTaskException -= count; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task AbandonAFailingCall()
+    {
+        var budget = Budget();
+        var late = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            budget.RunAsync("host", () => late.Task, deadline: deadline.Token));
+        late.SetException(new InvalidOperationException("late failure of an abandoned call"));
+        await WaitUntil(() => budget.Snapshot("host").InteractiveInFlight == 0);
+    }
+
+    [Fact]
+    public void A_host_sum_with_a_container_missing_is_unknown_not_smaller()
+    {
+        var complete = new ServerSystemInfo { IsReachable = true };
+        SystemInfoOperations.ApplyContainerSum(complete, [
+            new ContainerStats { CpuPercent = 10, MemoryUsageBytes = 100 },
+            new ContainerStats { CpuPercent = 5.5, MemoryUsageBytes = 50 },
+        ]);
+        Assert.True(complete.HostLoadKnown);
+        Assert.Equal(15.5, complete.CpuUsagePercent);
+        Assert.Equal(150, complete.MemoryUsedBytes);
+
+        var partial = new ServerSystemInfo { IsReachable = true };
+        SystemInfoOperations.ApplyContainerSum(partial, [new ContainerStats { CpuPercent = 10, MemoryUsageBytes = 100 }, null]);
+        Assert.False(partial.HostLoadKnown);
+        Assert.Equal(0, partial.CpuUsagePercent);
+        Assert.Equal(0, partial.MemoryUsedBytes);
+
+        var none = new ServerSystemInfo { IsReachable = true };
+        SystemInfoOperations.ApplyContainerSum(none, [null, null]);
+        Assert.False(none.HostLoadKnown);
+        Assert.True(none.IsReachable);   // the host answered; only its load is unknown
+    }
+
+    [Fact]
+    public void A_lost_probe_shown_before_gives_way_to_a_success_the_cache_learned_since()
+    {
+        // Codex round 2: lost probe with no cache → background success cached → lost again: recover from the cache.
+        var ages = new Dictionary<string, TimeSpan>();
+        var shown = new Dictionary<string, ServerSystemInfo> { ["local"] = Lost("local") };
+        var cached = new CachedServerInfo(Reachable("local", "learned since"), DateTime.UtcNow, TimeSpan.FromSeconds(7));
+
+        var merged = ServerInfoView.Merge(new Dictionary<string, ServerSystemInfo> { ["local"] = Lost("local") },
+            shown, _ => cached, ages);
+
+        Assert.True(merged["local"].IsReachable);
+        Assert.Equal("learned since", merged["local"].OperatingSystem);
+        Assert.Equal(TimeSpan.FromSeconds(7), ages["local"]);
     }
 
     [Fact]

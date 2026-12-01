@@ -25,9 +25,11 @@ public static class ServerInfoView
         {
             if (info.LostInOwnQueue)
             {
-                if (shown.TryGetValue(id, out var current) && !current.IsReachable)
+                // The latest verdict is a failure: it stands. Not a lost probe shown before — that was no verdict, and a
+                // success the cache has learned since must be able to replace it.
+                if (shown.TryGetValue(id, out var current) && !current.IsReachable && !current.LostInOwnQueue)
                 {
-                    result[id] = current;   // the latest verdict is a failure: it stands
+                    result[id] = current;
                     continue;
                 }
                 if (cached(id) is { Info.IsReachable: true } snapshot)

@@ -311,15 +311,30 @@
                 <MudItem xs="12" md="3">
                     <MudStack Spacing="1">
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard_ServerInfo_CpuLabel", sInfo.CpuCount]</MudText>
-                        <ResourceGauge Value="@sInfo.CpuUsagePercent" />
-                        <MudText Typo="Typo.body2">@L["Dashboard_ServerInfo_CpuUsed", sInfo.CpuUsagePercent.ToString("F1")]</MudText>
+                        @if (sInfo.HostLoadKnown)
+                        {
+                            <ResourceGauge Value="@sInfo.CpuUsagePercent" />
+                            <MudText Typo="Typo.body2">@L["Dashboard_ServerInfo_CpuUsed", sInfo.CpuUsagePercent.ToString("F1")]</MudText>
+                        }
+                        else
+                        {
+                            @* Not measured completely this time: a 0 % gauge would be a reading nobody took. *@
+                            <MudText Typo="Typo.body2" data-test="host-load-unknown">@L["Dashboard_ServerInfo_LoadUnknown"]</MudText>
+                        }
                     </MudStack>
                 </MudItem>
                 <MudItem xs="12" md="3">
                     <MudStack Spacing="1">
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard_ServerInfo_MemoryLabel"]</MudText>
-                        <ResourceGauge Value="@sInfo.MemoryUsedPercent" />
-                        <MudText Typo="Typo.body2">@FormatBytes(sInfo.MemoryUsedBytes) / @FormatBytes(sInfo.MemoryTotalBytes)</MudText>
+                        @if (sInfo.HostLoadKnown)
+                        {
+                            <ResourceGauge Value="@sInfo.MemoryUsedPercent" />
+                            <MudText Typo="Typo.body2">@FormatBytes(sInfo.MemoryUsedBytes) / @FormatBytes(sInfo.MemoryTotalBytes)</MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2">@L["Dashboard_ServerInfo_LoadUnknown"] / @FormatBytes(sInfo.MemoryTotalBytes)</MudText>
+                        }
                     </MudStack>
                 </MudItem>
             </MudGrid>

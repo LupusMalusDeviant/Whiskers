@@ -1302,6 +1302,9 @@ Projekt: {4}</value>
   <data name="Dashboard_ServerInfo_CpuUsed" xml:space="preserve">
     <value>{0}% genutzt</value>
   </data>
+  <data name="Dashboard_ServerInfo_LoadUnknown" xml:space="preserve">
+    <value>nicht gemessen</value>
+  </data>
   <data name="Dashboard_ServerInfo_MemoryLabel" xml:space="preserve">
     <value>Speicher</value>
   </data>

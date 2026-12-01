@@ -137,7 +137,9 @@ public partial class ServerTools
             if (server.ConnectionType == Whiskers.Models.ConnectionType.Kubernetes)
                 sb.AppendLine("  Kubernetes cluster — pods are shown on the dashboard (workload provider); MCP tool coverage follows in Track B.3.");
             else if (info?.IsReachable == true)
-                sb.AppendLine($"  OS: {info.OperatingSystem}, CPU: {info.CpuCount} cores ({info.CpuUsagePercent:F1}%), RAM: {info.MemoryUsedBytes / 1073741824.0:F1}/{info.MemoryTotalBytes / 1073741824.0:F1} GB, Docker: {info.DockerVersion}, Containers: {info.ContainersRunning}/{info.ContainersTotal}");
+                sb.AppendLine(info.HostLoadKnown
+                    ? $"  OS: {info.OperatingSystem}, CPU: {info.CpuCount} cores ({info.CpuUsagePercent:F1}%), RAM: {info.MemoryUsedBytes / 1073741824.0:F1}/{info.MemoryTotalBytes / 1073741824.0:F1} GB, Docker: {info.DockerVersion}, Containers: {info.ContainersRunning}/{info.ContainersTotal}"
+                    : $"  OS: {info.OperatingSystem}, CPU: {info.CpuCount} cores (load not measured), RAM: not measured/{info.MemoryTotalBytes / 1073741824.0:F1} GB, Docker: {info.DockerVersion}, Containers: {info.ContainersRunning}/{info.ContainersTotal}");
             else
                 sb.AppendLine($"  Status: Unreachable - {info?.Error ?? "unknown"}");
         }
@@ -166,8 +168,16 @@ public partial class ServerTools
         sb.AppendLine($"OS: {info.OperatingSystem}");
         sb.AppendLine($"Kernel: {info.KernelVersion}");
         sb.AppendLine($"Architecture: {info.Architecture}");
-        sb.AppendLine($"CPU: {info.CpuCount} cores, {info.CpuUsagePercent:F1}% used");
-        sb.AppendLine($"Memory: {info.MemoryUsedBytes / 1073741824.0:F1} GB / {info.MemoryTotalBytes / 1073741824.0:F1} GB ({info.MemoryUsedPercent:F1}%)");
+        if (info.HostLoadKnown)
+        {
+            sb.AppendLine($"CPU: {info.CpuCount} cores, {info.CpuUsagePercent:F1}% used");
+            sb.AppendLine($"Memory: {info.MemoryUsedBytes / 1073741824.0:F1} GB / {info.MemoryTotalBytes / 1073741824.0:F1} GB ({info.MemoryUsedPercent:F1}%)");
+        }
+        else
+        {
+            sb.AppendLine($"CPU: {info.CpuCount} cores, load not measured completely this time");
+            sb.AppendLine($"Memory: not measured / {info.MemoryTotalBytes / 1073741824.0:F1} GB");
+        }
         sb.AppendLine($"Docker: {info.DockerVersion}");
         sb.AppendLine($"Containers: {info.ContainersRunning} running / {info.ContainersTotal} total");
         sb.AppendLine($"Images: {info.ImagesCount}");

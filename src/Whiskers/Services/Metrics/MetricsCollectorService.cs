@@ -312,6 +312,28 @@ public class MetricsCollectorService : Whiskers.Services.FleetBackgroundService
                 // Host root-filesystem usage via df (the metrics sources don't carry disk yet).
                 var (diskUsed, diskTotal) = await GetDiskUsageAsync(executor, serverId, ct);
 
+                // A host whose CPU and memory could not be read completely this cycle (ServerSystemInfo.HostLoadKnown)
+                // gets no row and no host-load judgement: a partial sum or a 0 recorded as its load would be a number
+                // nobody measured. Its disk is judged as usual below.
+                if (!info.HostLoadKnown)
+                {
+                    _logger.LogDebug("No complete CPU/memory reading for {Server} this cycle — no row, no host-load judgement",
+                        info.ServerName);
+                    // The host series has no reading: the same gap rule as for a host missing from the read (R1-56), so an
+                    // unknown load that lasts is said, not silent. Its disk was read and is judged on its own below.
+                    if (alertCfg.Enabled)
+                    {
+                        try
+                        {
+                            await NotifyFindingAsync(notify, ServerEvent(serverId, info.ServerName),
+                                _gaps.Missing(now, HostSeries(serverId), info.ServerName, $"{info.ServerName}'s CPU and memory",
+                                    tolerance, "the CPU and memory reading was incomplete",
+                                    OpenAlerts(_hostLoad.OpenFindings(), serverId).ToList()), ct);
+                        }
+                        catch (Exception aex) when (!IsHostStopping(aex, ct)) { _logger.LogDebug(aex, "Gap evaluation failed for {ServerId}", serverId); }
+                    }
+                }
+                else
                 db.ServerMetrics.Add(new ServerMetricEntity
                 {
                     ServerId = serverId,
@@ -351,7 +373,7 @@ public class MetricsCollectorService : Whiskers.Services.FleetBackgroundService
                 // container and for disk, and dockerd runs in no container — so 8,900 measurements above 98%
                 // were recorded and none of them judged. The same evaluator is driven by the incident replay
                 // in HostLoadReplayTests, so what runs here is what was shown to catch it.
-                if (alertCfg.Enabled)
+                if (alertCfg.Enabled && info.HostLoadKnown)
                 {
                     try
                     {

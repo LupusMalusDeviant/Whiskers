@@ -202,7 +202,7 @@
 28 Whiskers.Tests.EndpointCheckGatingTests
 198 Whiskers.Tests.EndpointCheckTests
 23 Whiskers.Tests.EnvMaskingTests
-16 Whiskers.Tests.FleetLatencyTests
+21 Whiskers.Tests.FleetLatencyTests
 8 Whiskers.Tests.FleetSnapshotCacheTests
 25 Whiskers.Tests.ForwardedHeadersConfigTests
 1 Whiskers.Tests.GeminiFactoryTests
@@ -380,7 +380,7 @@
 5 Whiskers.Tests.SslCertificateTests
 9 Whiskers.Tests.SupersededClientCircuitTests
 4 Whiskers.Tests.SuspensionReminderTests
-43 Whiskers.Tests.SustainedAlertTests
+44 Whiskers.Tests.SustainedAlertTests
 11 Whiskers.Tests.TailscaleDaemonDecisionTests
 4 Whiskers.Tests.TemplateServiceTests
 1 Whiskers.Tests.TerminalSessionTests
