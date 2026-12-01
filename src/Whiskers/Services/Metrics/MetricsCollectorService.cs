@@ -373,29 +373,34 @@ public class MetricsCollectorService : Whiskers.Services.FleetBackgroundService
                 // container and for disk, and dockerd runs in no container — so 8,900 measurements above 98%
                 // were recorded and none of them judged. The same evaluator is driven by the incident replay
                 // in HostLoadReplayTests, so what runs here is what was shown to catch it.
-                if (alertCfg.Enabled && info.HostLoadKnown)
+                if (alertCfg.Enabled)
                 {
                     try
                     {
-                        var containerCpuSum = metrics
-                            .Where(m => m!.ServerId == serverId)
-                            .Sum(m => m!.CpuPercent);
-
-                        var sample = new Whiskers.Services.Metrics.HostLoad.HostSample(
-                            now, serverId, info.ServerName,
-                            info.CpuUsagePercent, containerCpuSum,
-                            info.MemoryUsedBytes, info.MemoryTotalBytes,
-                            info.CpuCount);
-
                         var findings = new List<Whiskers.Services.Metrics.HostLoad.HostLoadFinding>();
-                        // R1-56: readings are back — the end of a reported gap, or a gap the loop itself caused.
-                        if (_gaps.Seen(now, HostSeries(serverId), info.ServerName, $"{info.ServerName}'s CPU and memory", tolerance) is { } back)
-                            findings.Add(back);
-                        findings.AddRange(_hostLoad.Evaluate(sample, tolerance));
+                        // The rules that read CPU and memory run only on a measured load (HostLoadKnown).
+                        if (info.HostLoadKnown)
+                        {
+                            var containerCpuSum = metrics
+                                .Where(m => m!.ServerId == serverId)
+                                .Sum(m => m!.CpuPercent);
+
+                            var sample = new Whiskers.Services.Metrics.HostLoad.HostSample(
+                                now, serverId, info.ServerName,
+                                info.CpuUsagePercent, containerCpuSum,
+                                info.MemoryUsedBytes, info.MemoryTotalBytes,
+                                info.CpuCount);
+
+                            // R1-56: readings are back — the end of a reported gap, or a gap the loop itself caused.
+                            if (_gaps.Seen(now, HostSeries(serverId), info.ServerName, $"{info.ServerName}'s CPU and memory", tolerance) is { } back)
+                                findings.Add(back);
+                            findings.AddRange(_hostLoad.Evaluate(sample, tolerance));
+                        }
 
                         // Plan-0004 WP4: how fast the daemon itself is answering. A separate signal from host
                         // CPU on purpose — it sees an overloaded daemon whoever is overloading it, including
-                        // the case where the load is not on this host at all but on the link to it.
+                        // the case where the load is not on this host at all but on the link to it. Its samples
+                        // do not depend on the CPU and memory reading, so an unknown load does not silence it.
                         if (_selfMetrics.ApiLatencies().TryGetValue(serverId, out var latencies))
                         {
                             var slow = _apiLatency.Evaluate(now, serverId, info.ServerName, latencies.Samples);
@@ -405,9 +410,10 @@ public class MetricsCollectorService : Whiskers.Services.FleetBackgroundService
                         // Plan-0004 WP3: deviation from this host's own normal, plus the guard that says so
                         // when the "normal" has itself drifted past the fixed threshold. The absolute limit is
                         // handed in rather than duplicated — one definition of "too high", used by both rules.
-                        findings.AddRange(_baseline.Observe(
-                            now, serverId, info.ServerName, "host_cpu", info.CpuUsagePercent,
-                            Whiskers.Services.Metrics.HostLoad.HostLoadEvaluator.CpuThresholdOf(_hostLoad)));
+                        if (info.HostLoadKnown)
+                            findings.AddRange(_baseline.Observe(
+                                now, serverId, info.ServerName, "host_cpu", info.CpuUsagePercent,
+                                Whiskers.Services.Metrics.HostLoad.HostLoadEvaluator.CpuThresholdOf(_hostLoad)));
 
                         foreach (var finding in findings)
                             await NotifyFindingAsync(notify, ServerEvent(serverId, info.ServerName), finding, ct);

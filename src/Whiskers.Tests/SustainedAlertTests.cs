@@ -409,6 +409,21 @@ public sealed class SustainedAlertTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unknown_host_load_does_not_silence_the_api_latency_rule()
+    {
+        // Codex round 3: the guard for an unknown load also skipped the API-latency rule, whose samples do not depend on
+        // the CPU and memory reading — a slowing daemon could not be reported while the load was unknown.
+        var rig = NewRig();
+        rig.HostLoadUnknown = true;
+        for (var i = 0; i < 20; i++) rig.SelfMetrics.RecordApiCall("local", TimeSpan.FromMilliseconds(10));
+        for (var i = 0; i < 5; i++) rig.SelfMetrics.RecordApiCall("local", TimeSpan.FromMilliseconds(1000));
+        await rig.RunUntilAsync(TimeSpan.FromMinutes(12));
+
+        Assert.Single(OfType(rig.Events, NotificationEventTypes.HostApiSlow));
+        Assert.Empty(OfType(rig.Events, NotificationEventTypes.HostCpuBaselineDrifted));   // CPU rules stay off
+    }
+
+    [Fact]
     public async Task A_host_without_a_reading_is_one_gap_for_the_host_not_one_per_series()
     {
         var rig = NewRig();

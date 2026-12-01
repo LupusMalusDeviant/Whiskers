@@ -241,6 +241,21 @@ public class FleetLatencyTests
         public ValueTask DisposeAsync() { Disposed++; return ValueTask.CompletedTask; }
     }
 
+    /// <summary>Holds every posted continuation until <see cref="RunAll"/>: the test decides when an await resumes.</summary>
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+        public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue((d, state));
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
+        public void RunAll()
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try { while (_queue.TryDequeue(out var item)) item.Callback(item.State); }
+            finally { SetSynchronizationContext(previous); }
+        }
+    }
+
     private sealed class AsyncOnly : IAsyncDisposable
     {
         public int Disposed;
@@ -287,21 +302,36 @@ public class FleetLatencyTests
         // The race of Codex round 1 (L6): the operation completes inside the deadline's own cancellation, after the
         // budget's wait was cancelled and before its catch runs. Callbacks of a token run in reverse order of
         // registration, so the operation's (registered first) runs after the wait's.
+        // Codex round 3: that alone does not fix when the budget resumes. The budget's await continuation is held in a
+        // queue (a synchronization context of the test's own) and run only after Cancel() returned — by then the operation
+        // has certainly completed, which is exactly the case the old `!running.IsCompleted` filter let slip.
         var budget = Budget(interactive: 2);
         using var deadline = new CancellationTokenSource();
         var owned = new AsyncOnly();
-        var run = budget.RunAsync("host", () =>
+        Task<AsyncOnly>? operation = null;
+        var queue = new QueuedContext();
+        Task<AsyncOnly> run;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(queue);
+        try
         {
-            var tcs = new TaskCompletionSource<AsyncOnly>();
-            deadline.Token.Register(() =>
+            run = budget.RunAsync("host", () =>
             {
-                if (fails) tcs.SetException(new System.Net.Sockets.SocketException(104));
-                else tcs.SetResult(owned);
-            });
-            return tcs.Task;
-        }, deadline: deadline.Token);
+                var tcs = new TaskCompletionSource<AsyncOnly>();
+                deadline.Token.Register(() =>
+                {
+                    if (fails) tcs.SetException(new System.Net.Sockets.SocketException(104));
+                    else tcs.SetResult(owned);
+                });
+                return operation = tcs.Task;
+            }, deadline: deadline.Token);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
 
         deadline.Cancel();
+        Assert.True(operation!.IsCompleted);   // the operation ended inside the cancellation…
+        Assert.False(run.IsCompleted);         // …and the budget has not resumed yet
+        queue.RunAll();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
 
         await WaitUntil(() => budget.Snapshot("host").InteractiveInFlight == 0);

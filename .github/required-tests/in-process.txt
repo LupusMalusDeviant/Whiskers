@@ -380,7 +380,7 @@
 5 Whiskers.Tests.SslCertificateTests
 9 Whiskers.Tests.SupersededClientCircuitTests
 4 Whiskers.Tests.SuspensionReminderTests
-44 Whiskers.Tests.SustainedAlertTests
+45 Whiskers.Tests.SustainedAlertTests
 11 Whiskers.Tests.TailscaleDaemonDecisionTests
 4 Whiskers.Tests.TemplateServiceTests
 1 Whiskers.Tests.TerminalSessionTests
