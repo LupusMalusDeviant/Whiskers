@@ -49,6 +49,13 @@ public class HostLoadTools
                 continue;
             }
 
+            if (!info.HostLoadKnown)
+            {
+                lines.Add($"- {info.ServerName} ({id}): reachable, but CPU and memory were not measured completely this time " +
+                          "— no reading, which is not the same as no load.");
+                continue;
+            }
+
             var memPercent = info.MemoryTotalBytes > 0
                 ? info.MemoryUsedBytes * 100.0 / info.MemoryTotalBytes
                 : 0;

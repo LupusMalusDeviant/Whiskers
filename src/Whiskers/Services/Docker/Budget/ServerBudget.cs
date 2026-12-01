@@ -33,6 +33,10 @@ public sealed class ServerBudget : IServerBudget
         /// number means Whiskers is the bottleneck — and, unlike a plain timeout, it says so instead of
         /// blaming the host.</summary>
         public long SaturationFailures;
+
+        /// <summary>Calls whose deadline ended the wait while the operation itself, deaf to its token, still ran: their
+        /// caller got the cancellation, the slot stayed taken until the operation ended.</summary>
+        public long Abandoned;
         public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> InFlightKeys = new(StringComparer.Ordinal);
     }
 
@@ -118,9 +122,35 @@ public sealed class ServerBudget : IServerBudget
         else Interlocked.Increment(ref lanes.InteractiveInFlight);
 
         var startedAt = _time.GetTimestamp();
+        // The slot stays taken while the operation runs — also after its caller stopped waiting for it (below).
+        var releaseOnExit = true;
         try
         {
-            return await operation();
+            var running = operation();
+            if (!deadline.CanBeCanceled) return await running;
+            try
+            {
+                // The deadline ends the wait even for an operation that does not listen to its token. Docker.DotNet's
+                // TCP connect is one (ManagedHandler.TCPSocketOpenerAsync): against a host that drops packets it waited
+                // for the kernel's connect timeout, 2 min 14 s on Badwolf after the deploy of 2026-12-01, and the
+                // fleet listing — with it the dashboard — waited along with it although every server had 8 s.
+                return await running.WaitAsync(deadline);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                // The caller gets the deadline's cancellation, as from an operation that honoured it. The operation is
+                // handed to Abandon whether or not it has ended meanwhile (it may have finished between the deadline
+                // and this line): its slot is given back exactly once, when it really ends, its late failure is
+                // observed and a late result is disposed — nobody else will ever see either.
+                releaseOnExit = false;
+                if (!running.IsCompleted) Interlocked.Increment(ref lanes.Abandoned);
+                _ = running.ContinueWith(t =>
+                {
+                    Abandon(t);
+                    Leave(lanes, gate, dedupe, background);
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw;
+            }
         }
         // A deadline that expired after the call spent longer queued than running is a statement about this
         // budget, not about the server. Handing the caller a plain timeout here is what let the circuit
@@ -136,11 +166,36 @@ public sealed class ServerBudget : IServerBudget
         }
         finally
         {
-            if (dedupe is not null) lanes.InFlightKeys.TryRemove(dedupe, out _);
-            if (background) Interlocked.Decrement(ref lanes.BackgroundInFlight);
-            else Interlocked.Decrement(ref lanes.InteractiveInFlight);
-            gate.Release();
+            if (releaseOnExit) Leave(lanes, gate, dedupe, background);
         }
+    }
+
+    /// <summary>The end of an operation its caller stopped waiting for: a failure is observed (never rethrown, nobody
+    /// awaits it), a result that owns resources — a log stream, a response — is disposed, since the caller that would
+    /// have disposed it is gone.</summary>
+    internal static void Abandon<T>(Task<T> ended)
+    {
+        if (ended.IsFaulted) { _ = ended.Exception; return; }
+        if (!ended.IsCompletedSuccessfully) return;
+        try
+        {
+            switch (ended.Result)
+            {
+                case IDisposable disposable: disposable.Dispose(); break;
+                case IAsyncDisposable asyncDisposable: asyncDisposable.DisposeAsync().AsTask()
+                    .ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); break;
+            }
+        }
+        catch { /* disposing a result nobody holds must not fail the continuation */ }
+    }
+
+    /// <summary>Gives the slot back once the operation has ended.</summary>
+    private static void Leave(Lanes lanes, SemaphoreSlim gate, string? dedupe, bool background)
+    {
+        if (dedupe is not null) lanes.InFlightKeys.TryRemove(dedupe, out _);
+        if (background) Interlocked.Decrement(ref lanes.BackgroundInFlight);
+        else Interlocked.Decrement(ref lanes.InteractiveInFlight);
+        gate.Release();
     }
 
     public ServerBudgetSnapshot Snapshot(string serverId) => Describe(serverId, LanesFor(serverId));

@@ -93,8 +93,10 @@ internal sealed class SystemInfoOperations
                     info.CpuUsagePercent = p.CpuUsagePercent;
                     info.MemoryUsedBytes = p.MemoryUsedBytes;
                 }
-                // If the TSDB has no data yet, leave CPU/Mem at 0 rather than falling back to an
-                // SSH exec — that fallback would defeat the purpose of moving off SSH.
+                // If the TSDB has no data yet, the load is unknown rather than falling back to an SSH exec — that
+                // fallback would defeat the purpose of moving off SSH. Unknown, not 0: nobody measured a 0.
+                else
+                    info.HostLoadKnown = false;
             }
             else
             {
@@ -116,22 +118,10 @@ internal sealed class SystemInfoOperations
                         serverId,
                         c => c.Containers.ListContainersAsync(new ContainersListParameters { All = false }),
                         singleFlightKey: $"sysinfo-list:{serverId}", callerToken: callerToken, deadline: deadline);
-                    long totalMemUsed = 0;
-                    double totalCpu = 0;
-                    var statsTasks = containers.Select(async c =>
-                    {
-                        var s = await _containerOperations.GetContainerStatsAsync(c.ID, serverId);
-                        if (s != null)
-                        {
-                            Interlocked.Add(ref totalMemUsed, s.MemoryUsageBytes);
-                            double cur, nv;
-                            do { cur = totalCpu; nv = cur + s.CpuPercent; }
-                            while (cur != Interlocked.CompareExchange(ref totalCpu, nv, cur));
-                        }
-                    });
-                    await Task.WhenAll(statsTasks);
-                    info.MemoryUsedBytes = totalMemUsed;
-                    info.CpuUsagePercent = Math.Round(totalCpu, 2);
+                    // The server's deadline reaches every stats read, so this fallback cannot outlast it.
+                    var readings = await Task.WhenAll(containers.Select(c =>
+                        _containerOperations.GetContainerStatsAsync(c.ID, serverId, deadline)));
+                    ApplyContainerSum(info, readings);
                 }
             }
 
@@ -148,10 +138,39 @@ internal sealed class SystemInfoOperations
             // A caller that stopped is not an unreachable server (INV-40): its cancellation goes back to it.
             info.IsReachable = false;
             info.Error = ex.Message;
-            _logger.LogWarning(ex, "Failed to get system info for server {ServerId}", serverId);
+            info.LostInOwnQueue = IsLostInOwnQueue(ex);
+            if (info.LostInOwnQueue)
+                _logger.LogWarning("System info for server {ServerId} ran out of time in Whiskers' own queue — no reading " +
+                                   "this time, the server is not judged ({Reason})", serverId, ex.Message);
+            else
+                _logger.LogWarning(ex, "Failed to get system info for server {ServerId}", serverId);
         }
 
         return info;
+    }
+
+    /// <summary>The host load as the sum of its running containers' readings. A sum with a container missing (no reading)
+    /// is no host load — it is unknown (<see cref="ServerSystemInfo.HostLoadKnown"/>), not the smaller number.</summary>
+    internal static void ApplyContainerSum(ServerSystemInfo info, IReadOnlyCollection<ContainerStats?> readings)
+    {
+        if (readings.Any(r => r is null))
+        {
+            info.HostLoadKnown = false;
+            info.CpuUsagePercent = 0;
+            info.MemoryUsedBytes = 0;
+            return;
+        }
+        info.MemoryUsedBytes = readings.Sum(r => r!.MemoryUsageBytes);
+        info.CpuUsagePercent = Math.Round(readings.Sum(r => r!.CpuPercent), 2);
+    }
+
+    /// <summary>True when the failure is a call whose deadline ran out mostly in Whiskers' own budget queue (the
+    /// budget's <see cref="Budget.BudgetSaturatedException"/>: "the queue ran out the clock, not the server").</summary>
+    internal static bool IsLostInOwnQueue(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+            if (ex is Budget.BudgetSaturatedException) return true;
+        return false;
     }
 
     public async Task<Dictionary<string, ServerSystemInfo>> GetAllServerSystemInfoAsync()

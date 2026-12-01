@@ -204,6 +204,8 @@ public sealed class SustainedAlertTests : IDisposable
         public double Cpu { get; set; } = 10;
         public bool StatsFail { get; set; }
         public bool HostMissing { get; set; }
+        /// <summary>The host answers, but its CPU and memory were not measured completely (HostLoadKnown false).</summary>
+        public bool HostLoadUnknown { get; set; }
         public double DiskPercent { get; set; } = 40;
         public bool DfFails { get; set; }
         public bool ListingFails { get; set; }
@@ -281,7 +283,8 @@ public sealed class SustainedAlertTests : IDisposable
                 : new Dictionary<string, ServerSystemInfo>
                 {
                     ["local"] = new() { ServerId = "local", ServerName = "Host-A", IsReachable = true, CpuCount = 2,
-                        CpuUsagePercent = rig.HostCpu, MemoryTotalBytes = 1000, MemoryUsedBytes = 300 },
+                        CpuUsagePercent = rig.HostLoadUnknown ? 0 : rig.HostCpu, MemoryTotalBytes = 1000,
+                        MemoryUsedBytes = rig.HostLoadUnknown ? 0 : 300, HostLoadKnown = !rig.HostLoadUnknown },
                 }),
             _ => null,
         }));
@@ -379,6 +382,45 @@ public sealed class SustainedAlertTests : IDisposable
         Assert.Equal(T0.AddMinutes(12), closed.Timestamp);
         Assert.Contains("closed without a confirmed recovery", closed.ImageInfo);
         AssertEveryRaiseIsClosedInOrder(rig.Events, NotificationEventTypes.HighCpu, expectOpenAtEnd: true);
+    }
+
+    [Fact]
+    public async Task A_host_whose_load_was_not_measured_completely_is_a_gap_not_a_zero()
+    {
+        // 2026-12-01 (review round 2 of the fleet latency fix): a container-stats sum with containers missing used to be
+        // recorded as the host's load — a partial number, or 0 when none answered. It is unknown now: no row, no
+        // judgement, and when it lasts the host's CPU and memory series is one gap; the disk is read and judged apart.
+        var rig = NewRig();
+        rig.HostCpu = 99;
+        await rig.RunUntilAsync(TimeSpan.FromMinutes(1));
+        rig.HostLoadUnknown = true;
+        await rig.RunUntilAsync(TimeSpan.FromMinutes(10));
+        rig.HostLoadUnknown = false;
+        rig.HostCpu = 20;
+        await rig.RunUntilAsync(TimeSpan.FromMinutes(12));
+
+        var gap = Assert.Single(OfType(rig.Events, NotificationEventTypes.MetricsGap));
+        Assert.Equal(("local", "Host-A"), (gap.ServerId, gap.ServerName));
+        Assert.Contains("Host-A's CPU and memory", gap.ImageInfo);
+        Assert.DoesNotContain("disk", gap.ImageInfo);
+        Assert.Contains("incomplete", gap.ImageInfo);
+        Assert.Empty(OfType(rig.Events, NotificationEventTypes.HostCpuHigh));   // 99 % for one minute only, then unknown
+        Assert.Single(OfType(rig.Events, "metrics_gap_recovered"));
+    }
+
+    [Fact]
+    public async Task An_unknown_host_load_does_not_silence_the_api_latency_rule()
+    {
+        // Codex round 3: the guard for an unknown load also skipped the API-latency rule, whose samples do not depend on
+        // the CPU and memory reading — a slowing daemon could not be reported while the load was unknown.
+        var rig = NewRig();
+        rig.HostLoadUnknown = true;
+        for (var i = 0; i < 20; i++) rig.SelfMetrics.RecordApiCall("local", TimeSpan.FromMilliseconds(10));
+        for (var i = 0; i < 5; i++) rig.SelfMetrics.RecordApiCall("local", TimeSpan.FromMilliseconds(1000));
+        await rig.RunUntilAsync(TimeSpan.FromMinutes(12));
+
+        Assert.Single(OfType(rig.Events, NotificationEventTypes.HostApiSlow));
+        Assert.Empty(OfType(rig.Events, NotificationEventTypes.HostCpuBaselineDrifted));   // CPU rules stay off
     }
 
     [Fact]

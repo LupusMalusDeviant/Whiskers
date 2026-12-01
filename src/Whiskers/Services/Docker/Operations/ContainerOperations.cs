@@ -223,7 +223,68 @@ internal sealed class ContainerOperations
         return false;
     }
 
-    public async Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId = null)
+    /// <summary>What the stats call asks the daemon for: one reading, at once (<c>one-shot</c>).</summary>
+    internal static readonly ContainerStatsParameters StatsParameters = new() { Stream = false, OneShot = true };
+
+    /// <summary>The daemon's own two-sample reading (it waits a second for the second sample). Only for a container
+    /// Whiskers has no baseline of yet — once per container, not on every call.</summary>
+    internal static readonly ContainerStatsParameters TwoSampleStatsParameters = new() { Stream = false, OneShot = false };
+
+    /// <summary>The CPU share the daemon computed itself between its two samples (<c>precpu_stats</c>), or null when the
+    /// reading has none (a one-shot reading).</summary>
+    internal static double? DaemonCpuPercent(DockerStatsResponse stats)
+    {
+        if (stats.CpuStats is not { CpuUsage: { } usage } cpu || stats.PrecpuStats is not { CpuUsage: { } before } pre
+            || pre.SystemCpuUsage <= 0)
+            return null;
+        var cpuDelta = usage.TotalUsage - before.TotalUsage;
+        var systemDelta = cpu.SystemCpuUsage - pre.SystemCpuUsage;
+        return systemDelta > 0 && cpuDelta >= 0
+            ? (double)cpuDelta / systemDelta * Math.Max(cpu.OnlineCpus, 1) * 100.0
+            : null;
+    }
+
+    /// <summary>Baselines of the CPU share between readings (see <see cref="ContainerCpuSampler"/>).</summary>
+    internal ContainerCpuSampler CpuSampler { get; init; } = new();
+
+    /// <summary>The CPU share of one reading against the previous one of the same container, or null without one.</summary>
+    internal double? CpuPercent(string key, DockerStatsResponse stats) =>
+        stats.CpuStats is { CpuUsage: { } usage } cpu && cpu.SystemCpuUsage > 0
+            ? CpuSampler.Percent(key, usage.TotalUsage, cpu.SystemCpuUsage, cpu.OnlineCpus)
+            : null;
+
+    /// <summary>One stats reading under the budget, deserialized; null for an empty answer. <paramref name="ct"/> is
+    /// the reading's deadline: it bounds the request, the wait for a slot and — for a connect deaf to its token — the
+    /// wait for the request itself (ServerBudget).</summary>
+    private async Task<DockerStatsResponse?> ReadStatsAsync(string containerId, string? serverId,
+        ContainerStatsParameters parameters, CancellationToken ct)
+    {
+        // Single-shot (Stream=false) returns the stats JSON as a Stream — all we need here. The non-obsolete overload
+        // requires an IProgress<JSONMessage> streaming callback; keep the simpler obsolete overload deliberately. The
+        // stream is read inside the budgeted operation, so a reading its caller gave up on is still read and closed.
+#pragma warning disable CS0618
+        var json = await _connectionManager.ExecuteGuardedAsync(
+            serverId,
+            async c =>
+            {
+                using var response = await c.Containers.GetContainerStatsAsync(containerId, parameters, ct);
+                using var reader = new StreamReader(response);
+                return await reader.ReadToEndAsync(ct);
+            },
+            singleFlightKey: $"stats:{containerId}", deadline: ct);
+#pragma warning restore CS0618
+        return string.IsNullOrWhiteSpace(json)
+            ? null
+            : System.Text.Json.JsonSerializer.Deserialize<DockerStatsResponse>(json, StatsJsonOptions);
+    }
+
+    public Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId = null) =>
+        GetContainerStatsAsync(containerId, serverId, CancellationToken.None);
+
+    /// <summary>As above, within <paramref name="serverDeadline"/> as well (a caller's deadline about the server, such
+    /// as the system-info probe's): the reading never outlasts it, nor its own five seconds.</summary>
+    internal async Task<ContainerStats?> GetContainerStatsAsync(string containerId, string? serverId,
+        CancellationToken serverDeadline)
     {
         var cacheKey = $"stats:{serverId ?? "local"}:{containerId}";
         if (_statsCache.TryGetValue(cacheKey, out ContainerStats? cached))
@@ -231,37 +292,29 @@ internal sealed class ContainerOperations
 
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(serverDeadline);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
             // Plan-0001 WP6.3: under the budget. The metrics collector asks this for every container every
             // 30 seconds — across a fleet that is the single largest source of steady Docker traffic Whiskers
             // produces, and it was entirely invisible to the cap and the circuit breaker.
             //
-            // Single-shot (Stream=false) returns the stats JSON as a Stream — all we need here. The
-            // non-obsolete overload requires an IProgress<JSONMessage> streaming callback; keep the
-            // simpler obsolete overload deliberately.
-#pragma warning disable CS0618
-            var response = await _connectionManager.ExecuteGuardedAsync(
-                serverId,
-                c => c.Containers.GetContainerStatsAsync(
-                    containerId, new ContainerStatsParameters { Stream = false }, cts.Token),
-                singleFlightKey: $"stats:{containerId}");
-#pragma warning restore CS0618
-
-            using var reader = new StreamReader(response);
-            var json = await reader.ReadToEndAsync();
-
-            if (string.IsNullOrWhiteSpace(json))
-                return null;
-
-            var stats = System.Text.Json.JsonSerializer.Deserialize<DockerStatsResponse>(json, StatsJsonOptions);
-
+            // One-shot: without it the daemon waits a second per container for a second sample of its own
+            // (see ContainerCpuSampler). The CPU share is taken between Whiskers' own readings instead.
+            var stats = await ReadStatsAsync(containerId, serverId, StatsParameters, cts.Token);
             if (stats == null)
                 return null;
 
-            var cpuDelta = stats.CpuStats?.CpuUsage?.TotalUsage - stats.PrecpuStats?.CpuUsage?.TotalUsage ?? 0;
-            var systemDelta = stats.CpuStats?.SystemCpuUsage - stats.PrecpuStats?.SystemCpuUsage ?? 0;
-            var cpuCount = stats.CpuStats?.OnlineCpus ?? 1;
-            var cpuPercent = systemDelta > 0 ? (double)cpuDelta / systemDelta * cpuCount * 100.0 : 0;
+            // No previous reading (the first one, or the container restarted): Whiskers has no share of its own yet,
+            // so this once the daemon takes its two samples itself. Neither a 0 nor a missing reading: the host-load
+            // fallback in SystemInfoOperations sums these, and a missing container would undercount the host.
+            if (CpuPercent(cacheKey, stats) is not { } cpuPercent)
+            {
+                stats = await ReadStatsAsync(containerId, serverId, TwoSampleStatsParameters, cts.Token);
+                if (stats == null || DaemonCpuPercent(stats) is not { } daemonPercent)
+                    return null;
+                cpuPercent = daemonPercent;
+                CpuPercent(cacheKey, stats);   // the baseline for the next, one-shot reading
+            }
 
             long netRx = 0, netTx = 0;
             if (stats.Networks != null)
