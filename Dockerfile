@@ -52,7 +52,7 @@ RUN rc=0; grep -rl --include='*.cs' --include='*.razor' "$(printf '\r')" /src ||
 WORKDIR /src/Whiskers
 RUN dotnet publish -c Release --no-restore -o /app/publish
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14@sha256:1a48394b6f29d3a32c79d9edecd4abda0ecbe8776d567dbfc4590ed6979c740c AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
 WORKDIR /app
 
 # Ownership proof for the official MCP Registry: must equal "name" in server.json (ServerJsonManifestTests).
