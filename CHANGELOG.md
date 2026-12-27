@@ -13,6 +13,9 @@ All notable changes to Whiskers are documented here. The format follows
   Policy (`script-src 'self'`) refuses that, so drawing the chart threw and the page lost its connection. The axes now
   show whole numbers with "%" as their title, and the CSP stays as it is. A test reads every chart's options as the
   library sends them and refuses one it would evaluate.
+- **The handbook shows the current interface.** The five screenshots under `/help` still showed the interface from
+  before the rename to Whiskers. They are new, in English and taken from a demo installation with demo servers and
+  containers.
 
 ### Changed
 
