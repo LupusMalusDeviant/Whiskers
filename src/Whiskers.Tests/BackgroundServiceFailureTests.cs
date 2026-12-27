@@ -424,7 +424,7 @@ public class BackgroundServiceFailureTests
     {
         // 2026-12-01: this case used to wait for the request to end on its own, to report its late error. Docker.DotNet's
         // TCP connect is deaf to the deadline, and against a host that drops packets "on its own" was the kernel's connect
-        // timeout — 2 min 14 s on Badwolf, with the whole fleet listing (and the dashboard) waiting along. The deadline
+        // timeout — 2 min 14 s on a production host, with the whole fleet listing (and the dashboard) waiting along. The deadline
         // now ends the wait (ServerBudget); what the request says after it is nobody's answer any more.
         var (docker, _, _) = Connection(sentRequest: async _ =>
         {

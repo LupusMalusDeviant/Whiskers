@@ -51,7 +51,7 @@ The docs are sorted by reader. Start with the [README](../README.md) for the fac
 |---|---|
 | [product/README.md](product/README.md) | **Product strategy** — canonical positioning, the one-liner and pitch, target audience, the three product pillars, and the hero workflow ([product/POSITIONING.md](product/POSITIONING.md)) |
 | [releases/](releases/) | Release notes |
-| [reference/history/](reference/history/README.md) | Historical internal documents: the security-fix history, the 2026-08-26 log-monitor incident, the SSH hardening rollout, the CodeQL triage before 1.0, an early implementation plan |
+| [reference/history/](reference/history/README.md) | Historical internal documents: the security-fix history, the 2026-08-26 log-monitor incident, the CodeQL triage before 1.0, an early implementation plan |
 
 ## Code documentation
 

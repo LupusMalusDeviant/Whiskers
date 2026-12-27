@@ -111,7 +111,7 @@ Check these before or right after the update. Details are in the entries below.
   - Sessions are bound to their key; clients reconnect once.
   - A federated browser session can no longer call `/mcp`; use an API key.
   - Several tools now need Admin.
-  - A gateway that pins tool definitions (for example Bifröst) holds back the tools whose definition changed until
+  - A gateway that pins tool definitions holds back the tools whose definition changed until
     you accept them.
 - **Webhooks and Git deploy apps** created before this release have no owner and do not run until an admin takes them
   over (Owner column).
@@ -533,7 +533,7 @@ Earlier changes:
   - **Retiring:** once every host is migrated, the shared key can be retired from the server page (UI only).
   - **Readiness checklist:** it lists every host still on the shared credential, every unfinished migration, every host
     whose ghostunnel is not running or cannot be read, and every migrated host whose running allow list differs.
-  - **Order:** Bifröst first, then the whiskers.site host, then host by host. Guide:
+  - **Order:** the MCP gateway host first, then the website host, then host by host. Guide:
     `docs/operations/per-host-mtls-migration.md`.
 - **Tailscale Serve, Funnel and DockTail in front of Whiskers: documented.**
   - In TCP mode tailscaled adds no forwarded headers. This covers `tailscale serve --tcp`/`--tls-terminated-tcp` and
@@ -2879,13 +2879,13 @@ success without checking, filters that did not filter and pages that crashed on 
   stays monitored.
 
 - **An AI trigger acting on a remote alert reported the container as missing.** Its tools take a server id,
-  while everything it reads names the server ("Rabenhof (Hetzner)") — so it passed a name (or invented an
+  while everything it reads names the server ("Web 1 (Hetzner)") — so it passed a name (or invented an
   id), got "Server not found" and concluded the container did not exist. The trigger's task message now
   states the server id explicitly, and the server lookup accepts a display name as well (ids win). Only
   surfaced once alerts started arriving from hosts other than the default one.
 
 ### Security
-- **Onboarding no longer ships the proxy's private key across the network.** The key was generated on Badwolf
+- **Onboarding no longer ships the proxy's private key across the network.** The key was generated on the control host
   and sent base64-encoded through the command channel. It is now generated on the new host; only the CSR and the
   signed certificate travel. Whiskers refuses any CSR that asks for more than the host's own name and IP, so a
   compromised host cannot obtain a certificate for another host.

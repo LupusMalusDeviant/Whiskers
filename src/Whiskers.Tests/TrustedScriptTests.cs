@@ -15,7 +15,7 @@ namespace Whiskers.Tests;
 /// </summary>
 public sealed class TrustedScriptTests
 {
-    private const string Dump = "/usr/local/sbin/burgcloud-db-dump.sh";
+    private const string Dump = "/usr/local/sbin/webshop-db-dump.sh";
     private const string Approved = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
@@ -67,7 +67,7 @@ public sealed class TrustedScriptTests
         Assert.Equal(path, TrustedScripts.CallPath(command));
 
     [Theory]
-    [InlineData("burgcloud-db-dump.sh")]                 // relative
+    [InlineData("webshop-db-dump.sh")]                 // relative
     [InlineData("./run.sh")]
     [InlineData("/opt/../etc/run.sh")]                   // a .. segment
     [InlineData("/opt//run.sh")]
@@ -204,7 +204,7 @@ public sealed class TrustedScriptTests
     public async Task An_entry_for_another_server_does_not_trust_the_script_here()
     {
         var host = new HashHost();
-        var h = Trusting(host, serverId: "burgcloud");
+        var h = Trusting(host, serverId: "webshop");
 
         var outcome = await AsTask(h, Dump);
 
@@ -240,12 +240,12 @@ public sealed class TrustedScriptTests
     [InlineData("tee " + Dump)]
     [InlineData("rm -rf /usr/local/sbin")]
     [InlineData("rm /usr/local/sbin/*")]
-    [InlineData("cd /usr/local/sbin && rm burgcloud-db-dump.sh")]
+    [InlineData("cd /usr/local/sbin && rm webshop-db-dump.sh")]
     public async Task Changing_a_listed_script_is_refused_and_an_Admin_must_approve_it(string command)
     {
         // Protected even while the policy protects nothing of its own.
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
         var args = new { serverId = "local", command };
 
@@ -649,11 +649,11 @@ public sealed class TrustedScriptTests
     // ---------------------------------------------------------------- amendment 2
 
     [Theory]
-    [InlineData("cd /usr/local/sbin && cp /tmp/e burgcloud-db-dump.sh")]
-    [InlineData("cd /usr/local/sbin && echo x > burgcloud-db-dump.sh")]
-    [InlineData("cd /usr/local/sbin && tee burgcloud-db-dump.sh")]
-    [InlineData("cd /usr/local/sbin && sed -i s/a/b/ burgcloud-db-dump.sh")]
-    [InlineData("cp /tmp/e/burgcloud-db-dump.sh /tmp/other/")]
+    [InlineData("cd /usr/local/sbin && cp /tmp/e webshop-db-dump.sh")]
+    [InlineData("cd /usr/local/sbin && echo x > webshop-db-dump.sh")]
+    [InlineData("cd /usr/local/sbin && tee webshop-db-dump.sh")]
+    [InlineData("cd /usr/local/sbin && sed -i s/a/b/ webshop-db-dump.sh")]
+    [InlineData("cp /tmp/e/webshop-db-dump.sh /tmp/other/")]
     [InlineData("cp /tmp/e /usr/local/sbin/")]
     [InlineData("tar -xf /tmp/a.tar -C /usr/local/sbin")]
     [InlineData("unzip -o /tmp/a.zip -d /usr/local/sbin")]
@@ -664,16 +664,16 @@ public sealed class TrustedScriptTests
     [InlineData("cp -r /tmp/tree/ /")]
     [InlineData("install --target-directory=/usr/local/sbin /tmp/e")]
     // Third review: a redirection writes whatever the command is, and an attached option value names a target.
-    [InlineData("cat /tmp/payload > ../usr/local/sbin/burgcloud-db-dump.sh")]
-    [InlineData("cat /tmp/payload >> sbin/burgcloud-db-dump.sh")]
-    [InlineData("grep x /tmp/a > burgcloud-db-dump.sh")]
+    [InlineData("cat /tmp/payload > ../usr/local/sbin/webshop-db-dump.sh")]
+    [InlineData("cat /tmp/payload >> sbin/webshop-db-dump.sh")]
+    [InlineData("grep x /tmp/a > webshop-db-dump.sh")]
     [InlineData("tar -xf /tmp/payload.tar -C/usr/local/sbin")]
     [InlineData("unzip -o /tmp/a.zip -d/usr/local/sbin")]
     [InlineData("tar -xf /tmp/payload.tar -C../usr/local/sbin")]
     public async Task B1_every_spelling_of_a_listed_script_or_its_directory_is_a_finding(string command)
     {
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
 
         Assert.Equal(MutationStatus.Denied, (await AsKey(h, command)).Status);
@@ -686,13 +686,13 @@ public sealed class TrustedScriptTests
     [InlineData("ls -l /usr/local/sbin")]
     [InlineData("df -h /")]
     [InlineData("du -sh /usr/local")]
-    [InlineData("ls . && grep -c dump sbin/burgcloud-db-dump.sh")]
+    [InlineData("ls . && grep -c dump sbin/webshop-db-dump.sh")]
     [InlineData("cp /tmp/a /tmp/b")]
     [InlineData("systemctl restart nginx")]
     public async Task B1_reading_the_directory_and_unrelated_changes_stay_possible(string command)
     {
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
 
         Assert.Equal(MutationStatus.Executed, (await AsKey(h, command)).Status);
@@ -702,13 +702,13 @@ public sealed class TrustedScriptTests
     public async Task A_trusted_call_is_no_finding_because_its_own_path_matches_a_policy_pattern()
     {
         var host = new HashHost();
-        var h = Trusting(host, protectedResources: "*burgcloud-db*");
+        var h = Trusting(host, protectedResources: "*webshop-db*");
 
         Assert.Equal(MutationStatus.Executed, (await AsKey(h, Dump)).Status);
         // An argument word that matches stays a finding.
-        Assert.Equal(MutationStatus.Denied, (await AsKey(h, Dump + " burgcloud-db-main")).Status);
+        Assert.Equal(MutationStatus.Denied, (await AsKey(h, Dump + " webshop-db-main")).Status);
         // Without the entry, the whole command is matched as before.
-        var plain = new ProtectionHarness(p => p.ProtectedResources = ["*burgcloud-db*"], host: new HashHost());
+        var plain = new ProtectionHarness(p => p.ProtectedResources = ["*webshop-db*"], host: new HashHost());
         Assert.Equal(MutationStatus.Denied, (await AsKey(plain, Dump)).Status);
     }
 
@@ -722,7 +722,7 @@ public sealed class TrustedScriptTests
     }
 
     [Theory]
-    [InlineData("echo x > /proc/self/root/usr/local/sbin/burgcloud-db-dump.sh")]
+    [InlineData("echo x > /proc/self/root/usr/local/sbin/webshop-db-dump.sh")]
     [InlineData("cat /proc/1/root/var/run/docker.sock")]
     [InlineData("ls /proc/self/cwd/")]
     [InlineData("cat /proc/123/fd/3")]
@@ -916,14 +916,14 @@ public sealed class TrustedScriptTests
     [Theory]
     [InlineData("tar -xf /tmp/p.tar -C ~/scripts")]
     [InlineData("rsync -a /tmp/tree/ ~root/scripts/")]
-    [InlineData("cp /tmp/e burgcloud-db-dump.s?")]
+    [InlineData("cp /tmp/e webshop-db-dump.s?")]
     [InlineData("cp /tmp/e *.sh")]
-    [InlineData("rename .new '' /usr/local/sbin/burgcloud-db-dump.sh.new")]
+    [InlineData("rename .new '' /usr/local/sbin/webshop-db-dump.sh.new")]
     [InlineData("perl-rename s/x// /tmp/a")]
     public async Task C1_tilde_globs_on_the_file_name_and_renaming_tools_are_findings(string command)
     {
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
 
         Assert.Equal(MutationStatus.Denied, (await AsKey(h, command)).Status);
@@ -936,7 +936,7 @@ public sealed class TrustedScriptTests
     public async Task C1_reading_home_and_unrelated_globs_stay_possible(string command)
     {
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
 
         Assert.Equal(MutationStatus.Executed, (await AsKey(h, command)).Status);
@@ -1073,9 +1073,9 @@ public sealed class TrustedScriptTests
     public async Task Plain_arguments_of_a_trusted_call_still_run()
     {
         var host = new HashHost();
-        var h = Trusting(host, arguments: "burgcloud --keep=7");
+        var h = Trusting(host, arguments: "webshop --keep=7");
 
-        Assert.Equal(MutationStatus.Executed, (await AsKey(h, Dump + " burgcloud --keep=7")).Status);
+        Assert.Equal(MutationStatus.Executed, (await AsKey(h, Dump + " webshop --keep=7")).Status);
     }
 
     [Theory]
@@ -1088,7 +1088,7 @@ public sealed class TrustedScriptTests
     public async Task A_directory_glob_that_could_reach_a_listed_script_is_a_finding(string command)
     {
         var h = new ProtectionHarness(
-            p => p.TrustedScripts = [new TrustedScript { ServerId = "burgcloud", Path = Dump, Sha256 = Approved }],
+            p => p.TrustedScripts = [new TrustedScript { ServerId = "webshop", Path = Dump, Sha256 = Approved }],
             host: new HashHost());
 
         Assert.Equal(MutationStatus.Denied, (await AsKey(h, command)).Status);
@@ -1112,15 +1112,15 @@ public sealed class TrustedScriptTests
     // ---------------------------------------------------------------- amendment 4: the whole call is pinned
 
     [Theory]
-    [InlineData(Dump + " burgcloud", MutationStatus.Executed)]
-    [InlineData("  " + Dump + "   burgcloud  ", MutationStatus.Executed)]   // trimmed, blanks collapsed
+    [InlineData(Dump + " webshop", MutationStatus.Executed)]
+    [InlineData("  " + Dump + "   webshop  ", MutationStatus.Executed)]   // trimmed, blanks collapsed
     [InlineData(Dump, MutationStatus.Denied)]
-    [InlineData(Dump + " burgcloud x", MutationStatus.Denied)]
+    [InlineData(Dump + " webshop x", MutationStatus.Denied)]
     [InlineData(Dump + " other", MutationStatus.Denied)]
     public async Task D2_an_entry_with_arguments_trusts_exactly_that_call(string command, MutationStatus expected)
     {
         var host = new HashHost();
-        var h = Trusting(host, arguments: "burgcloud");
+        var h = Trusting(host, arguments: "webshop");
 
         Assert.Equal(expected, (await AsKey(h, command)).Status);
         Assert.Equal(expected, (await AsTask(h, command)).Status);
@@ -1140,14 +1140,14 @@ public sealed class TrustedScriptTests
     [Theory]
     [InlineData(null, true)]
     [InlineData("", true)]
-    [InlineData("burgcloud", true)]
-    [InlineData("burgcloud --keep=7 -k3", true)]
+    [InlineData("webshop", true)]
+    [InlineData("webshop --keep=7 -k3", true)]
     [InlineData("--runner=python3", false)]   // an option value that runs code
     [InlineData("-Rpython3", false)]          // the value of a short option
     [InlineData("python3", false)]
     [InlineData("sh -c id", false)]
-    [InlineData(" burgcloud", false)]         // a leading blank
-    [InlineData("burgcloud ", false)]         // a trailing blank
+    [InlineData(" webshop", false)]         // a leading blank
+    [InlineData("webshop ", false)]         // a trailing blank
     [InlineData("a  b", false)]               // not single blanks
     [InlineData("a\tb", false)]
     [InlineData("$(id)", false)]
@@ -1161,7 +1161,7 @@ public sealed class TrustedScriptTests
     public void D1_the_same_script_may_be_listed_with_different_arguments_but_each_call_once()
     {
         var config = GuardrailConfig.SafeDefault();
-        var a = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "burgcloud", Sha256 = Approved };
+        var a = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "webshop", Sha256 = Approved };
         var b = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "other", Sha256 = Approved };
         config.Presets[0].Policy.TrustedScripts = [a, b];
         Assert.Null(config.Problem());
@@ -1181,8 +1181,8 @@ public sealed class TrustedScriptTests
     [Fact]
     public void D1_arguments_are_cloned_and_a_missing_value_is_not_stored()
     {
-        var entry = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "burgcloud", Sha256 = Approved };
-        Assert.Equal("burgcloud", entry.Clone().Arguments);
+        var entry = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "webshop", Sha256 = Approved };
+        Assert.Equal("webshop", entry.Clone().Arguments);
         Assert.DoesNotContain("Arguments",
             JsonSerializer.Serialize(new TrustedScript { ServerId = "local", Path = Dump, Sha256 = Approved }));
     }
@@ -1197,10 +1197,10 @@ public sealed class TrustedScriptTests
             return config;
         }
         var plain = new TrustedScript { ServerId = "local", Path = Dump, Sha256 = Approved };
-        var withArgs = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "burgcloud", Sha256 = Approved };
+        var withArgs = new TrustedScript { ServerId = "local", Path = Dump, Arguments = "webshop", Sha256 = Approved };
 
-        Assert.Equal(Line(Approved, arguments: "burgcloud"), TrustedScripts.Additions(With(), With(withArgs)));
-        Assert.Equal(Line(Approved, arguments: "burgcloud"), TrustedScripts.Additions(With(plain), With(withArgs)));
+        Assert.Equal(Line(Approved, arguments: "webshop"), TrustedScripts.Additions(With(), With(withArgs)));
+        Assert.Equal(Line(Approved, arguments: "webshop"), TrustedScripts.Additions(With(plain), With(withArgs)));
         Assert.Equal(Line(Approved), TrustedScripts.Additions(With(), With(plain)));
     }
 
@@ -1209,10 +1209,10 @@ public sealed class TrustedScriptTests
     {
         var h = new ProtectionHarness(p => p.RequireSecondApprover = true);
 
-        await SaveAsync(h, Line(Approved, arguments: "burgcloud"));
+        await SaveAsync(h, Line(Approved, arguments: "webshop"));
 
         var card = Assert.Single(h.Approvals.GetPending()).ParamsJson;
-        Assert.Contains($"{Dump} | burgcloud | {Approved}", card, StringComparison.Ordinal);
+        Assert.Contains($"{Dump} | webshop | {Approved}", card, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1249,7 +1249,7 @@ public sealed class TrustedScriptTests
     {
         var policy = new GuardrailPolicy
         {
-            TrustedScripts = [new TrustedScript { ServerId = "local", Path = Dump, Arguments = "burgcloud", Sha256 = Approved }],
+            TrustedScripts = [new TrustedScript { ServerId = "local", Path = Dump, Arguments = "webshop", Sha256 = Approved }],
         };
         IReadOnlyDictionary<string, JsonElement> Args(string command, string verified) =>
             ProtectionHarness.Args(new Dictionary<string, string>
@@ -1257,8 +1257,8 @@ public sealed class TrustedScriptTests
                 ["command"] = command, ["__resolvedTargetId"] = "local", [TrustedScripts.ResolvedKey] = verified,
             });
 
-        Assert.Equal(Dump, TrustedScripts.TrustedCallOf(Args(Dump + " burgcloud", Verified(arguments: "burgcloud")), policy));
-        Assert.Null(TrustedScripts.TrustedCallOf(Args(Dump + " other", Verified(arguments: "burgcloud")), policy));
+        Assert.Equal(Dump, TrustedScripts.TrustedCallOf(Args(Dump + " webshop", Verified(arguments: "webshop")), policy));
+        Assert.Null(TrustedScripts.TrustedCallOf(Args(Dump + " other", Verified(arguments: "webshop")), policy));
         Assert.Null(TrustedScripts.TrustedCallOf(Args(Dump, Verified()), policy));
     }
 }

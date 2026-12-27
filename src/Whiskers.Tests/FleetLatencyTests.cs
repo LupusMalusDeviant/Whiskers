@@ -10,7 +10,7 @@ using Whiskers.Services.Observability;
 namespace Whiskers.Tests;
 
 /// <summary>
-/// The three slow paths found on Badwolf after the deploy of 2026-12-01: a fleet listing that waited 2 min 14 s for
+/// The three slow paths found on a production host after the deploy of 2026-12-01: a fleet listing that waited 2 min 14 s for
 /// one dead host although every server had 8 s (Docker.DotNet's TCP connect does not listen to its token), stats calls
 /// that took a second each and filled the local host's budget, and the local host then shown as unreachable because
 /// its system-info probe ran out of time in Whiskers' own queue.

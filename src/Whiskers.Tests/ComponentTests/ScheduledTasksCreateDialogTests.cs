@@ -45,7 +45,7 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         Services.AddSingleton<IDockerService>(new FakeDocker());
         Services.AddSingleton<IServerConfigService>(new FakeServerConfig(
             new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true },
-            new Whiskers.Models.ServerConfig { Id = "burgcloud", Name = "burgcloud" }));
+            new Whiskers.Models.ServerConfig { Id = "webshop", Name = "webshop" }));
         Services.AddSingleton<ICurrentUserService>(_user);
         Services.AddSingleton<IAutomationOwnerResolver>(new Owners());
         var store = new AgentToolTestHelpers.FixedGuardrailStore(GuardrailPolicy.SafeDefault());
@@ -54,7 +54,7 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
             .AddSingleton<ICapabilityOverrides>(_overrides)
             .AddSingleton<IServerConfigService>(new FakeServerConfig(
                 new Whiskers.Models.ServerConfig { Id = "local", Name = "local", IsDefault = true },
-                new Whiskers.Models.ServerConfig { Id = "burgcloud", Name = "burgcloud" }))
+                new Whiskers.Models.ServerConfig { Id = "webshop", Name = "webshop" }))
             .BuildServiceProvider();
         var gateway = new MutationGateway(catalog, AgentToolTestHelpers.Policy(store), new AgentToolTestHelpers.NullMutationAudit(), [],
             NullLogger<MutationGateway>.Instance, approvals: new ApprovalGate(new ApprovalStore(), store),
@@ -137,7 +137,7 @@ public class ScheduledTasksCreateDialogTests : BunitContext, IAsyncLifetime
         await Create(dialog);
         dialog.WaitForAssertion(() => Assert.Single(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
 
-        await Pick(dialog, "ScheduledTasksView_Field_TargetServer", "burgcloud");
+        await Pick(dialog, "ScheduledTasksView_Field_TargetServer", "webshop");
 
         dialog.WaitForAssertion(() => Assert.Empty(dialog.FindAll("[data-test='create-refusal']")), TimeSpan.FromSeconds(10));
     }
