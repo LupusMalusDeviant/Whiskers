@@ -18,24 +18,26 @@
     <PackageReference Include="Docker.DotNet" Version="3.125.15" />
     <PackageReference Include="Docker.DotNet.X509" Version="3.125.15" />
     <PackageReference Include="KubernetesClient" Version="21.0.8" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.14" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <!-- R1-54: SMTP over a socket the outbound guard opened. MimeKit (its dependency) pulls in
          System.Security.Cryptography.Pkcs below the current servicing release (10.0.13 with MimeKit 4.18.2; 10.0.0 carried
          known advisories): pinned to the latest 10.0.x patch. -->
     <PackageReference Include="MailKit" Version="4.18.2" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <!-- Transitive of the OpenID Connect packages, which ask for 10.0.2 (CVE-2026-128145): pinned to the latest 10.0.x patch. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="MudBlazor" Version="9.12.0" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageReference Include="System.Reactive" Version="7.0.0" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <!-- Design-time only: powers `dotnet ef migrations add` and the design-time context factory.
          A plain reference (full assets) is intentional so IDesignTimeDbContextFactory compiles. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <PackageReference Include="NCrontab" Version="3.4.0" />
   </ItemGroup>
 
