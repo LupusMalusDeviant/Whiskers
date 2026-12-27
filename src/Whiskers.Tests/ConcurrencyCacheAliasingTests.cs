@@ -111,12 +111,14 @@ public class ConcurrencyCacheAliasingTests
             var key = $"k{i}";
             tasks.Add(Task.Run(() => svc.SetSecretAsync(key, "v")));
             tasks.Add(Task.Run(() => svc.DeleteSecretAsync(key)));
-            tasks.Add(Task.Run(() =>
+            // The reads block their thread on the vault's lock. On pool threads, fifty of them left none for the writers they
+            // wait for: the whole test process stood still for up to 19 s, and tests with a deadline failed on CI.
+            tasks.Add(Task.Factory.StartNew(() =>
             {
                 _ = svc.ListSecrets();
                 _ = svc.GetExpiringSecrets();
                 _ = svc.GetSecret(key);
-            }));
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
         }
 
         await Task.WhenAll(tasks); // pre-fix: unlocked reads threw InvalidOperationException mid-mutation
