@@ -761,7 +761,13 @@ else
                 // running in the container (a migration, an import) runs to its end.
                 var result = await Whiskers.Services.Mutations.SafePoint.ThenRunToEnd(ct, () => HostCommandExecutor.ExecuteMutationAsync(
                     c.ServerId!, DockerExecCommand(cmd, c.Id, secrets.Select(s => s.Key)), timeout, CancellationToken.None));
-                if (result.ExitCode != 0) MutationScope.Fail($"Command exited with {result.ExitCode}.");
+                if (failedWhen is not null && result is { ExitCode: 0, OutputTruncated: true })
+                {
+                    // The failure would stand at the end of the output, and that was cut: no success without it.
+                    result.ExitCode = -1;
+                    MutationScope.Fail("The output was too large and was cut; whether the command succeeded is unknown.");
+                }
+                else if (result.ExitCode != 0) MutationScope.Fail($"Command exited with {result.ExitCode}.");
                 else if (failedWhen?.Invoke(result.Output ?? "") is { } failure) MutationScope.Fail(failure);
                 return result;
             });

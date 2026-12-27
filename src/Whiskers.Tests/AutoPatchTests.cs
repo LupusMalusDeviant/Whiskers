@@ -467,10 +467,11 @@ public class AutoPatchTests
     [InlineData(1, "pre-upd-20261116-web sha256:new\npre-upd-20261101-web sha256:old\n--in-use--\n")]   // docker ps failed
     [InlineData(0, "pre-upd-20261116-web sha256:new\npre-upd-20261101-web sha256:old\n--in-use--\n")]   // nothing listed in use
     [InlineData(0, "pre-upd-20261116-web sha256:new\npre-upd-20261101-web sha256:old\n")]                // the in-use half is missing
-    public async Task A_failed_or_empty_in_use_listing_prunes_nothing(int exit, string output)
+    [InlineData(0, "pre-upd-20261116-web sha256:new\npre-upd-20261101-web sha256:old\n--in-use--\nsha256:new\n", true)]   // cut after the first
+    public async Task A_failed_or_empty_in_use_listing_prunes_nothing(int exit, string output, bool cut = false)
     {
         var executor = new ListingExecutor("web", "backup_tag=nginx:pre-upd-20261116-web\nUPD-OK 1 -> 2\n",
-            listing: () => new Whiskers.Services.Server.CommandResult { ExitCode = exit, Output = output });
+            listing: () => new Whiskers.Services.Server.CommandResult { ExitCode = exit, Output = output, OutputTruncated = cut });
         var runner = new ScriptAutoPatchRunner(executor, NullLogger<ScriptAutoPatchRunner>.Instance)
         {
             UtcNow = () => new DateTime(2026, 11, 16, 3, 20, 0, DateTimeKind.Utc),

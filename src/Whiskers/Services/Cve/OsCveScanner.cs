@@ -81,6 +81,12 @@ public class OsCveScanner : IOsCveScanner
             return result;
         }
 
+        if (list.OutputTruncated)
+        {
+            result.Error = "The list of pending security updates was too large and was cut, so it is not used.";
+            return result;
+        }
+
         var packages = ParseAptListOutput(list.Output ?? "");
 
         if (packages.Count == 0)

@@ -28,6 +28,9 @@ All notable changes to Whiskers are documented here. The format follows
   commands kept at most about one million characters per stream, but over the mTLS Docker connection the whole output
   was collected first. All three ways now share the same limit, and a cut output is marked as cut there too. A caller
   that asks for more, such as the CVE scan, gets its higher limit on mTLS servers as well.
+- **Cut output is no longer taken for a complete answer.** A database query with more than about 1 MB of results now says
+  so, instead of showing fewer rows and the truncation marker as the last one. A framework migration, the clean-up of old
+  backup tags after an auto-patch, the OS security scan and the Nginx editor also refuse cut output now.
 
 ### Changed
 

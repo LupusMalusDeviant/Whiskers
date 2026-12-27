@@ -77,7 +77,7 @@
 1 Whiskers.Tests.RestoreCustomSqlitePathTests.A_restore_waits_for_a_running_operation_before_its_safety_backup
 1 Whiskers.Tests.RestoreCustomSqlitePathTests.A_restore_whose_running_operations_do_not_end_in_time_is_refused_and_leaves_maintenance
 1 Whiskers.Tests.AutoPatchTests.A_cancellation_during_the_cleanup_still_returns_the_successful_update
-3 Whiskers.Tests.AutoPatchTests.A_failed_or_empty_in_use_listing_prunes_nothing
+4 Whiskers.Tests.AutoPatchTests.A_failed_or_empty_in_use_listing_prunes_nothing
 1 Whiskers.Tests.RestoreCustomSqlitePathTests.A_restore_refused_for_a_file_uri_connection_string_takes_no_safety_backup
 4 Whiskers.Tests.RegistryChallengeTests.A_docker_hub_image_is_asked_at_the_registry_api_host
 2 Whiskers.Tests.CronValidationTests.TryParseCron_ExpressionsThatNeverFire_AreInvalid
@@ -89,7 +89,7 @@
 
 # The database tool reads each client's output by its own format, and a Redis command reaches redis-cli as quoted argv
 # elements whose first one is no option (review of 1.0.0, area Fleet).
-36 Whiskers.Tests.DatabaseServiceOutputParsingTests
+37 Whiskers.Tests.DatabaseServiceOutputParsingTests
 
 # Server form and onboarding retry (contract 0018 part A): an uploaded key is what the record names, an SSH server needs
 # host and user, a type switch loses nothing, a key replaces a held password, every run names its credential (never its
@@ -140,7 +140,7 @@
 4 Whiskers.Tests.AuditCheckpointServiceTests
 5 Whiskers.Tests.AuditRetentionWiringTests
 17 Whiskers.Tests.AuthBootstrapTests
-61 Whiskers.Tests.AutoPatchTests
+62 Whiskers.Tests.AutoPatchTests
 9 Whiskers.Tests.BackgroundServiceLaneTests
 10 Whiskers.Tests.BackupArchiveCipherTests
 10 Whiskers.Tests.BlastRadiusAssessorTests
@@ -154,7 +154,7 @@
 6 Whiskers.Tests.CloudTargetResolutionTests
 2 Whiskers.Tests.ComponentTests.AiOperationsViewPrincipalTests
 5 Whiskers.Tests.ComponentTests.AuditPagesAccessTests
-13 Whiskers.Tests.ComponentTests.ContainerDatabasePanelTests
+15 Whiskers.Tests.ComponentTests.ContainerDatabasePanelTests
 20 Whiskers.Tests.ComponentTests.CredentialPageSaveTests
 12 Whiskers.Tests.ComponentTests.DiskHealthPanelTests
 8 Whiskers.Tests.ComponentTests.EndpointChecksPageTests
@@ -337,7 +337,7 @@
 3 Whiskers.Tests.OpenAiRequestMapperTests
 2 Whiskers.Tests.OpenAiStreamAccumulatorTests
 20 Whiskers.Tests.OperationalCorrelationTests
-1 Whiskers.Tests.OsCveScannerLocaleTests
+2 Whiskers.Tests.OsCveScannerLocaleTests
 4 Whiskers.Tests.OsCveScannerTests
 8 Whiskers.Tests.OutcomePresenterTests
 43 Whiskers.Tests.PostgresDumpToolTests

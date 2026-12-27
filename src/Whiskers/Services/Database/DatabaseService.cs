@@ -43,6 +43,10 @@ public class DatabaseService : IDatabaseService
                         string.Join(' ', cmd.Select(ShellUtils.Quote));
         using var delivered = HostCommandSecrets.Provide(secrets);
         var r = await _hostExec.ExecuteAsync(OmittedServer.For<IDatabaseService>(serverId), dockerCmd, timeout ?? TimeSpan.FromSeconds(30), ct);
+        // Cut output lacks rows and ends in the executor's marker: parsed, it would pass for the complete answer, with the
+        // marker as its last row.
+        if (r is { ExitCode: 0, OutputTruncated: true })
+            return ("", "The command ran, but its result is too large to show (more than about 1 MB). Ask for less, for example with LIMIT.", -1);
         return (r.Output, r.Error, r.ExitCode);
     }
 
