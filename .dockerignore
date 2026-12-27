@@ -6,8 +6,28 @@
 .gitignore
 .claude/
 
-# Keep secrets out of the build context so a COPY can never bake them into an image layer.
-# The .env.example template carries no secrets and is re-included for reference.
-.env
-.env.*
-!.env.example
+# Keep secrets out of the build context so a COPY can never bake them into an image layer. Unlike in .gitignore, a
+# pattern here covers only the top folder unless it starts with "**/". Every pattern of the .gitignore sections
+# "Secrets & local config", "Keys & certificates" and "Runtime data" must stand here as well (SelfReportClaimTests).
+**/.env
+**/.env.*
+# The templates carry no secrets and are re-included for reference.
+!**/.env.example
+**/appsettings.*.local.json
+**/.mcp.json
+
+**/ssh-keys/
+**/certs/
+**/*.pem
+**/*.key
+**/*.crt
+**/*.pfx
+**/*.p12
+**/vault*.json
+**/*.bak
+
+**/data/
+**/*.sqlite
+**/*.sqlite-journal
+**/*.sqlite-shm
+**/*.sqlite-wal

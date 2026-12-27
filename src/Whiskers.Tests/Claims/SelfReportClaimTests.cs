@@ -222,8 +222,9 @@ public class SelfReportClaimTests
         Assert.DoesNotContain(Sequence(hardened, "volumes"), v => v.StartsWith("/var/run/docker.sock", StringComparison.Ordinal));
     }
 
-    /// <summary>SEC-21: <c>.env</c> files and the data directory are ignored by git and kept out of the image's build
-    /// context, and the image declares <c>/app/data</c> as the data volume instead of copying data in.</summary>
+    /// <summary>SEC-21: <c>.env</c> files, keys, certificates and the data directory are ignored by git and kept out of the
+    /// image's build context at any depth — <c>src/Whiskers/</c> is copied whole, and the publish takes every
+    /// <c>appsettings.*.json</c> from it — and the image copies only named paths.</summary>
     [Fact]
     public void Secrets_are_neither_committed_nor_in_the_image_build_context()
     {
@@ -231,13 +232,41 @@ public class SelfReportClaimTests
         Assert.Contains(".env", git);
         Assert.Contains(".env.*", git);
         Assert.Contains("data/", git);
-        var docker = Read(".dockerignore").Split('\n').Select(l => l.Trim()).ToHashSet(StringComparer.Ordinal);
-        Assert.Contains(".env", docker);
-        Assert.Contains(".env.*", docker);
+
+        // Git ignores a bare pattern at any depth, Docker only in the top folder: there it needs the "**/".
+        var docker = Read(".dockerignore").Split('\n').Select(l => l.Trim())
+            .Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
+        var secrets = SecretPatterns();
+        Assert.All([".env", ".env.*", "appsettings.*.local.json", "ssh-keys/", "certs/", "*.key", "*.pfx", "data/"],
+            p => Assert.Contains(p, secrets));
+        Assert.All(secrets, p => Assert.True(docker.Contains("**/" + p), $".dockerignore lacks **/{p}"));
+        // The last match decides: only the .env templates come back in.
+        Assert.Equal(["!**/.env.example"], docker.Where(l => l.StartsWith('!')));
         var copies = Regex.Matches(Read("Dockerfile"), @"(?m)^COPY\s+(?<from>\S+)").Select(m => m.Groups["from"].Value).ToList();
         Assert.All(copies, c => Assert.True(c.StartsWith("src/", StringComparison.Ordinal) || c.StartsWith("deploy/keys/", StringComparison.Ordinal)
                                             || c.StartsWith("--from=", StringComparison.Ordinal) || c is "Directory.Build.props" or "entrypoint.sh" or "global.json",
             $"the image copies {c}"));
+    }
+
+    /// <summary>What the <c>.gitignore</c> sections about secrets, keys and runtime data ignore.</summary>
+    private static List<string> SecretPatterns()
+    {
+        string[] sections = ["## Secrets & local config", "## Keys & certificates", "## Runtime data"];
+        var found = new List<string>();
+        var patterns = new List<string>();
+        var inside = false;
+        foreach (var line in Read(".gitignore").Split('\n').Select(l => l.Trim()))
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+            {
+                var section = sections.FirstOrDefault(s => line.StartsWith(s, StringComparison.Ordinal));
+                inside = section is not null;
+                if (section is not null) found.Add(section);
+            }
+            else if (inside && line.Length > 0 && line[0] is not ('#' or '!')) patterns.Add(line);
+        }
+        Assert.Equal(sections, found);
+        return patterns;
     }
 
     /// <summary>SEC-11: a restore refuses more than 100,000 entries or 32 GiB of content (the default limits every

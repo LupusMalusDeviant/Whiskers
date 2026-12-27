@@ -35,6 +35,7 @@ certs/
 *.key
 *.crt
 *.pfx
+*.p12
 vault*.json
 *.bak
 
