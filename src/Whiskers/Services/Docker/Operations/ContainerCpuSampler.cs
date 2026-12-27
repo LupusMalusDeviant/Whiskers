@@ -5,7 +5,7 @@ namespace Whiskers.Services.Docker.Operations;
 /// <summary>
 /// The CPU share of a container between two of Whiskers' own readings. Docker computes it itself only when asked
 /// without <c>one-shot</c>, and then waits a full second per container to take its second sample (measured on
-/// Badwolf on 2026-12-01: 1.016 s against 0.010 s with <c>one-shot</c>). With twenty containers on one host that
+/// a production host on 2026-12-01: 1.016 s against 0.010 s with <c>one-shot</c>). With twenty containers on one host that
 /// second filled the host's whole budget, and the host's own system-info probe queued behind it until it was shown
 /// as unreachable. So the stats call is a one-shot reading, and the share is taken between this reading and the
 /// previous one Whiskers made of the same container.

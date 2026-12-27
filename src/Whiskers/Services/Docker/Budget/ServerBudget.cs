@@ -132,7 +132,7 @@ public sealed class ServerBudget : IServerBudget
             {
                 // The deadline ends the wait even for an operation that does not listen to its token. Docker.DotNet's
                 // TCP connect is one (ManagedHandler.TCPSocketOpenerAsync): against a host that drops packets it waited
-                // for the kernel's connect timeout, 2 min 14 s on Badwolf after the deploy of 2026-12-01, and the
+                // for the kernel's connect timeout, 2 min 14 s on a production host after the deploy of 2026-12-01, and the
                 // fleet listing — with it the dashboard — waited along with it although every server had 8 s.
                 return await running.WaitAsync(deadline);
             }

@@ -209,7 +209,7 @@ public class GuardrailsViewGatewayTests : BunitContext, IAsyncLifetime
 
     // ---- Contract 0022: trusted scripts ----
 
-    private const string Script = "/usr/local/sbin/burgcloud-db-dump.sh";
+    private const string Script = "/usr/local/sbin/webshop-db-dump.sh";
     private const string ScriptHash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
     [Fact]
