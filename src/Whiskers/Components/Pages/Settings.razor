@@ -488,7 +488,7 @@ else
 
         <MudText Typo="Typo.subtitle1" Class="mb-3">@L["Settings_Heading_ToolPermissions"]</MudText>
 
-        @foreach (var category in _mcpTools.GroupBy(t => t.Value.Category).OrderBy(g => g.Key))
+        @foreach (var category in _mcpTools.GroupBy(t => Whiskers.Services.Mcp.McpToolCategoryText.For(L, t.Key, t.Value.Category)).OrderBy(g => g.Key))
         {
             <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="mt-3 mb-1">@category.Key</MudText>
             <MudTable Items="@category.ToList()" Dense="true" Hover="true" Class="mb-2">

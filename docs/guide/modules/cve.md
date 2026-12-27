@@ -21,6 +21,11 @@ When **disabled**: the scanner doesn't run, the `cves` nav entry + MCP tools dis
 store, so Core keeps `NoopCveFindingsStore` + `NoopCveMonitorService` (+ `NoopCveAgeStore`) defaults — those
 pages then show no CVE data when the module is off, rather than failing.
 
+**What a server card says.** "No findings" means that every target was scanned and nothing was found. "Scan failed: n of m
+targets" names the targets (host OS, containers) whose last scan failed; their state is unknown, and the tooltip shows the
+errors. The host OS scan covers Debian and Ubuntu only, so on any other host it is one of them. "No scan results" means that
+nothing has been scanned yet, or that the server did not answer. `get_cve_summary` makes the same distinction.
+
 Settings: the CVE panel (`CveMonitor` config section) — enable, scan targets (containers/host-OS), interval,
 Trivy image, notify severity threshold, etc.
 

@@ -2966,6 +2966,12 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
   <data name="Cves_Card_NoFindings" xml:space="preserve">
     <value>No findings</value>
   </data>
+  <data name="Cves_Card_NoResults" xml:space="preserve">
+    <value>No scan results</value>
+  </data>
+  <data name="Cves_Card_ScanFailed" xml:space="preserve">
+    <value>Scan failed: {0} of {1} targets</value>
+  </data>
   <data name="Cves_Chip_Fixable" xml:space="preserve">
     <value>fixable</value>
   </data>
@@ -3082,6 +3088,18 @@ This REPLACES ALL current data (database, configuration, keys), automatically cr
   </data>
   <data name="Cves_Tooltip_Verified" xml:space="preserve">
     <value>Installed package version matched</value>
+  </data>
+  <data name="McpToolCategory_Database" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="McpToolCategory_Network" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="McpToolCategory_Notifications" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="McpToolCategory_VolumeBackups" xml:space="preserve">
+    <value>Volume backups</value>
   </data>
   <data name="Error_PageTitle" xml:space="preserve">
     <value>Error</value>

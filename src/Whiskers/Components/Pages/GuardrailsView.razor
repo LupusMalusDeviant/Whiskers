@@ -340,7 +340,7 @@
         _edit = _config.Presets[_editIndex];
 
         _toolsByCategory = ToolRegistry.Tools.Values
-            .Select(e => new ToolInfo(e.Name, string.IsNullOrEmpty(e.Category) ? L["GuardrailsView_Category_Other"].Value : e.Category, e.RequiredLevel))
+            .Select(e => new ToolInfo(e.Name, string.IsNullOrEmpty(e.Category) ? L["GuardrailsView_Category_Other"].Value : Whiskers.Services.Mcp.McpToolCategoryText.For(L, e.Name, e.Category), e.RequiredLevel))
             .OrderBy(t => t.Category).ThenBy(t => t.Name)
             .GroupBy(t => t.Category)
             .ToList();

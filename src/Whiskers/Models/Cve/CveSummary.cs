@@ -8,6 +8,13 @@ public class CveSummary
     public string? ContainerId { get; set; }
     public string? ContainerName { get; set; }
 
+    /// <summary>Targets (host OS and containers) with a stored scan result. Zero means nothing was ever scanned, so a
+    /// <see cref="TotalCount"/> of zero then says nothing about the server.</summary>
+    public int TargetCount { get; set; }
+
+    /// <summary>Targets whose last scan failed. Their missing findings mean "unknown", not "clean".</summary>
+    public int FailedTargetCount { get; set; }
+
     public int TotalCount { get; set; }
     public int CriticalCount { get; set; }
     public int HighCount { get; set; }
