@@ -5,7 +5,7 @@
 Scope: `HostCommandExecutor` + callers, `ShellUtils`, `Services/Docker/**`, `Onboarding/**`,
 `Certificates/**`, `Deployment` + `GitDeploy`, `Workloads/Kubernetes`, `Database`, `Terminal` + Hubs,
 firewall/nginx/systemd/SSL, `Dns`, `Registries`/`ImageSearch`, `Notifications`/`Webhooks`, `Cve/TrivyScanner`,
-`Vpn`, `docs/reference/history/ssh-hardening-2026-10.md`, `docs/architecture/adr/0002`.
+`Vpn`, `docs/architecture/adr/0002`.
 
 READ-ONLY review. No repository files were modified.
 

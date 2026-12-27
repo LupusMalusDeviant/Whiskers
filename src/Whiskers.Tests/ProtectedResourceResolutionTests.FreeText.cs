@@ -157,7 +157,7 @@ public sealed partial class ProtectedResourceResolutionTests
 
     // A fixed command — a program by its absolute path, with literal arguments — is analysable and runs.
     [Theory]
-    [InlineData("/usr/local/sbin/burgcloud-db-dump")]
+    [InlineData("/usr/local/sbin/webshop-db-dump")]
     [InlineData("/usr/local/bin/check-disk-usage 80")]
     [InlineData("df -h / /var/lib/mysql")]
     public async Task A_fixed_command_with_literal_arguments_runs(string command)
@@ -191,10 +191,10 @@ public sealed partial class ProtectedResourceResolutionTests
     }
 
     // A script by its path or an interpreter's inline code is literal, but its content is not shown here, so it stays
-    // refused (INV-24). The reason must say that — not that the command is built at run time (BurgCloud DB dump,
+    // refused (INV-24). The reason must say that — not that the command is built at run time (webshop DB dump,
     // 2026-11-20).
     [Theory]
-    [InlineData("/usr/local/sbin/burgcloud-db-dump.sh")]
+    [InlineData("/usr/local/sbin/webshop-db-dump.sh")]
     [InlineData("/usr/local/bin/check-disk-usage.sh 80")]
     [InlineData("python3 -c \"print(1)\"")]
     [InlineData("bash /opt/x")]

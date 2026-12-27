@@ -9,13 +9,13 @@ on their own, as for every approval today, and both saves are on record.
 ## Purpose
 
 INV-24 refuses a command that runs code its text does not show. That includes a script called by its path
-(`/usr/local/sbin/burgcloud-db-dump.sh`), another interpreter (`python3 -c …`), a shell without `-c`, a build tool and
+(`/usr/local/sbin/webshop-db-dump.sh`), another interpreter (`python3 -c …`), a shell without `-c`, a build tool and
 a changing compose command. The guardrail cannot check what such code touches, so the refusal is intended. Since
 `fix/guardrail-script-reason` its reason says so ("runs a script, an interpreter or a recipe whose content is not
 shown here").
 
 While the policy protects anything, a scheduled `CustomCommand` that runs an ops script never runs. Examples are the
-BurgCloud DB dump and the disk usage check. Automation (the scheduler, an MCP key) is refused outright, and only an
+webshop DB dump and the disk usage check. Automation (the scheduler, an MCP key) is refused outright, and only an
 interactive web Admin is asked to confirm. This contract gives an Admin a narrow, hash-pinned way to vouch for one
 script on one server.
 
@@ -241,7 +241,7 @@ hash read and the start. That window is closed only by running a verified privat
      while a script is listed. Their targets come from an expression.
 - **C2 (L1, A1): the fixed read refuses a hard link and a writable file.** The read of point 4 also requires one link
   (`stat -c %h` = 1), owner root (`stat -c %u` = 0), and no write bit for group or others. Otherwise there is no hash,
-  and the call fails closed. The BurgCloud scripts (root, 700) meet this.
+  and the call fails closed. The webshop scripts (root, 700) meet this.
 - **C3 (L2, point 1): no line break at the end.** The path, hash and call patterns are anchored at the true end of the
   text (`\z`). So an entry with a trailing line break is invalid.
 - **C4 (L3, D-1 point 4): the store compares the approved argument too.** Within a `guardrails.save` scope, the call's
@@ -306,7 +306,7 @@ no list of forbidden words makes the arguments safe. Amendment 4 therefore trust
 with any arguments.
 
 - **D1 — an entry pins its arguments.** `TrustedScript` gains `Arguments` (string, optional): the literal arguments
-  of the one call the Admin approves, for example `burgcloud`.
+  of the one call the Admin approves, for example `webshop`.
   - The arguments are made only of the characters of point 3, words separated by single blanks, with no leading or
     trailing blank. Empty or missing means the script is called without arguments.
   - No argument word, and no option value in it (after `=`, or after the first two characters of a short option), is
@@ -333,8 +333,8 @@ Migration: no entry is stored yet; the feature is not deployed. An entry without
 arguments, so a stored policy keeps its version.
 
 Tests for the amendment:
-- An entry with arguments `burgcloud` trusts `<path> burgcloud` only. It does not trust `<path>`,
-  `<path> burgcloud x` or `<path> other`.
+- An entry with arguments `webshop` trusts `<path> webshop` only. It does not trust `<path>`,
+  `<path> webshop x` or `<path> other`.
 - An entry without arguments trusts only `<path>`.
 - `--runner=python3` and `-Rpython3` in an entry's arguments make it invalid.
 - The approval card and the audit row name the arguments.

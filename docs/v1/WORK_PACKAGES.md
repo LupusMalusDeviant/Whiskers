@@ -1575,7 +1575,7 @@ inventory beyond the existing security-update findings; GPU readings.
 
 - **PocketBase and statistics stored as one JSON field:** Whiskers keeps typed EF Core entities with paired migrations
   (ADR-0004).
-- **SSH as a metrics channel:** contradicts the move away from standing SSH keys to Tailscale + socket-proxy/mTLS (`docs/architecture/ARCHITECTURE.md`, `docs/reference/history/ssh-hardening-2026-10.md`).
+- **SSH as a metrics channel:** contradicts the move away from standing SSH keys to Tailscale + socket-proxy/mTLS (`docs/architecture/ARCHITECTURE.md`).
 - **An own agent with access to the Docker socket:** a second attack surface beside docker-socket-proxy and mTLS
   (protected area); `:ro` on the socket protects nothing.
 - **Agent self-update:** would bypass the Mutation Gateway and signature checks.
