@@ -99,7 +99,7 @@ Check these before or right after the update. Details are in the entries below.
   - Sessions are bound to their key; clients reconnect once.
   - A federated browser session can no longer call `/mcp`; use an API key.
   - Several tools now need Admin.
-  - A gateway that pins tool definitions (for example Bifröst) holds back the tools whose definition changed until
+  - A gateway that pins tool definitions holds back the tools whose definition changed until
     you accept them.
 - **Webhooks and Git deploy apps** created before this release have no owner and do not run until an admin takes them
   over (Owner column).
