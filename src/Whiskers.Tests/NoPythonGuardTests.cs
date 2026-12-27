@@ -119,7 +119,7 @@ public class NoPythonGuardTests
         }
     }
 
-    private static IEnumerable<string> TrackedFiles(string root)
+    internal static IEnumerable<string> TrackedFiles(string root)
     {
         // core.quotepath=off makes git print non-ASCII paths as raw UTF-8, so read them as UTF-8 on every platform.
         var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

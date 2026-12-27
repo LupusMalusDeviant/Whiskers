@@ -25,10 +25,10 @@ All notable changes to Whiskers are documented here. The format follows
   German names. They are now Database, Network and Notifications, and "Überwachung" is part of Monitoring in both
   languages. The German interface keeps the other German names. Existing installations need no change.
 - **Local keys and settings stay out of images you build yourself.** `.dockerignore` excluded only `.env` files, and
-  only in the top folder. A private key, a certificate, a `data/` folder or an `appsettings.*.local.json` below
-  `src/Whiskers/` was copied into the build, and the local settings even into the finished image. Everything
-  `.gitignore` lists as a secret, key or runtime data is now left out, at any depth, and a test keeps the two files in
-  step. The published images are built from a clean checkout and were not affected.
+  only in the top folder. A private key, a certificate or a data folder below `src/Whiskers/` was copied into the build,
+  and JSON files such as `appsettings.*.local.json` even into the finished image. The build now receives only the kinds of
+  files it needs, whatever else lies in the folder. The published images are built from a clean checkout and were not
+  affected.
 
 ### Changed
 

@@ -222,9 +222,9 @@ public class SelfReportClaimTests
         Assert.DoesNotContain(Sequence(hardened, "volumes"), v => v.StartsWith("/var/run/docker.sock", StringComparison.Ordinal));
     }
 
-    /// <summary>SEC-21: <c>.env</c> files, keys, certificates and the data directory are ignored by git and kept out of the
-    /// image's build context at any depth — <c>src/Whiskers/</c> is copied whole, and the publish takes every
-    /// <c>appsettings.*.json</c> from it — and the image copies only named paths.</summary>
+    /// <summary>SEC-21: <c>.env</c> files and the data directory are ignored by git, and the image's build context is an
+    /// allowlist: every tracked source file gets in, a local file under any name does not. <c>src/Whiskers/</c> is copied
+    /// whole, and the publish takes every JSON file from it, so the context is where secrets have to stop.</summary>
     [Fact]
     public void Secrets_are_neither_committed_nor_in_the_image_build_context()
     {
@@ -233,40 +233,42 @@ public class SelfReportClaimTests
         Assert.Contains(".env.*", git);
         Assert.Contains("data/", git);
 
-        // Git ignores a bare pattern at any depth, Docker only in the top folder: there it needs the "**/".
-        var docker = Read(".dockerignore").Split('\n').Select(l => l.Trim())
-            .Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
-        var secrets = SecretPatterns();
-        Assert.All([".env", ".env.*", "appsettings.*.local.json", "ssh-keys/", "certs/", "*.key", "*.pfx", "data/"],
-            p => Assert.Contains(p, secrets));
-        Assert.All(secrets, p => Assert.True(docker.Contains("**/" + p), $".dockerignore lacks **/{p}"));
-        // The last match decides: only the .env templates come back in.
-        Assert.Equal(["!**/.env.example"], docker.Where(l => l.StartsWith('!')));
+        string[] local =
+        [
+            ".env", "my.key", "data/metrics.db", "src/Whiskers/.env", "src/Whiskers/.env.production", "src/Whiskers/client.PFX",
+            "src/Whiskers/certs/client.key", "src/Whiskers/ssh-keys/id_ed25519", "src/Whiskers/vault.json", "src/Whiskers/.mcp.json",
+            "src/Whiskers/appsettings.Development.Local.json", "src/Whiskers/state/metrics.db", "src/Whiskers/state/servers.json",
+            "src/Whiskers/state/keys/key-1.xml", "src/Whiskers/wwwroot/state/users.json", "src/Whiskers/obj/Debug/Local.cs",
+            "src/Whiskers.Tests/TestVault.cs",
+        ];
+        Assert.All(local, path => Assert.False(InBuildContext(path), $"{path} reaches the image build"));
+
+        // Everything tracked in the projects the image is built from, except what only an IDE or a reader of the code uses.
+        var sources = NoPythonGuardTests.TrackedFiles(GateFiles.Root)
+            .Where(f => f.StartsWith("src/", StringComparison.Ordinal) && !f.StartsWith("src/Whiskers.Tests/", StringComparison.Ordinal))
+            .Where(f => f != "src/Whiskers/Properties/launchSettings.json"
+                        && (!f.EndsWith(".md", StringComparison.Ordinal) || f.StartsWith("src/Whiskers/wwwroot/", StringComparison.Ordinal)))
+            .Concat(["Directory.Build.props", "entrypoint.sh", "deploy/keys/pgdg-ACCC4CF8.asc"]).ToList();
+        Assert.All(sources, path => Assert.True(InBuildContext(path), $".dockerignore leaves out {path}"));
+
         var copies = Regex.Matches(Read("Dockerfile"), @"(?m)^COPY\s+(?<from>\S+)").Select(m => m.Groups["from"].Value).ToList();
         Assert.All(copies, c => Assert.True(c.StartsWith("src/", StringComparison.Ordinal) || c.StartsWith("deploy/keys/", StringComparison.Ordinal)
                                             || c.StartsWith("--from=", StringComparison.Ordinal) || c is "Directory.Build.props" or "entrypoint.sh" or "global.json",
             $"the image copies {c}"));
     }
 
-    /// <summary>What the <c>.gitignore</c> sections about secrets, keys and runtime data ignore.</summary>
-    private static List<string> SecretPatterns()
+    /// <summary>Whether <c>.dockerignore</c> lets the file <paramref name="path"/> through: the last line that matches it
+    /// decides, <c>!</c> lets it in, <c>**</c> spans folders. Stricter than Docker's documentation: a line that names a folder
+    /// matches nothing here, because Docker (29) skips such a line for the files below it once a <c>!</c> line let them in.</summary>
+    private static bool InBuildContext(string path)
     {
-        string[] sections = ["## Secrets & local config", "## Keys & certificates", "## Runtime data"];
-        var found = new List<string>();
-        var patterns = new List<string>();
-        var inside = false;
-        foreach (var line in Read(".gitignore").Split('\n').Select(l => l.Trim()))
+        var inside = true;
+        foreach (var line in Read(".dockerignore").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')))
         {
-            if (line.StartsWith("## ", StringComparison.Ordinal))
-            {
-                var section = sections.FirstOrDefault(s => line.StartsWith(s, StringComparison.Ordinal));
-                inside = section is not null;
-                if (section is not null) found.Add(section);
-            }
-            else if (inside && line.Length > 0 && line[0] is not ('#' or '!')) patterns.Add(line);
+            var pattern = Regex.Escape(line.TrimStart('!')).Replace(@"\*\*/", "(.+/)?").Replace(@"\*\*", ".+").Replace(@"\*", "[^/]*");
+            if (Regex.IsMatch(path, $"^{pattern}$")) inside = line.StartsWith('!');
         }
-        Assert.Equal(sections, found);
-        return patterns;
+        return inside;
     }
 
     /// <summary>SEC-11: a restore refuses more than 100,000 entries or 32 GiB of content (the default limits every
