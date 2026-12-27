@@ -24,6 +24,10 @@ All notable changes to Whiskers are documented here. The format follows
 - **Tool groups are in English in the English interface.** On the Guardrails and MCP permissions pages, four groups had
   German names. They are now Database, Network and Notifications, and "Überwachung" is part of Monitoring in both
   languages. The German interface keeps the other German names. Existing installations need no change.
+- **A command with a lot of output can no longer exhaust the memory of Whiskers on an mTLS server.** Local and SSH
+  commands kept at most about one million characters per stream, but over the mTLS Docker connection the whole output
+  was collected first. All three ways now share the same limit, and a cut output is marked as cut there too. A caller
+  that asks for more, such as the CVE scan, gets its higher limit on mTLS servers as well.
 
 ### Changed
 

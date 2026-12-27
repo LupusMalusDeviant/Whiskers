@@ -126,9 +126,13 @@ internal sealed class HostShellOperations
     /// not run (a Docker error is thrown, as before); from the start request on, its effect is unknown (R1-38); once it
     /// exited, the exit code is known but the output may not be — that result still carries exit code -1, with the real
     /// code in the error text, since a caller cannot act on output it did not get.</para>
+    ///
+    /// <para>Standard output is kept up to <paramref name="maxOutputChars"/> characters (default: the cap of the local and
+    /// the SSH transport), standard error up to that default; <c>OutputTruncated</c> says that output was cut.</para>
     /// </summary>
-    public async Task<(string Output, string Error, int ExitCode)> RunHostShellAsync(
-        string command, string? serverId = null, TimeSpan? timeout = null, CancellationToken ct = default)
+    public async Task<(string Output, string Error, int ExitCode, bool OutputTruncated)> RunHostShellAsync(
+        string command, string? serverId = null, TimeSpan? timeout = null, CancellationToken ct = default,
+        int? maxOutputChars = null)
     {
         var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(30);
         // Fail closed: a run without a finite, positive deadline would hold its caller and its privileged helper
@@ -137,7 +141,7 @@ internal sealed class HostShellOperations
             throw new ArgumentOutOfRangeException(nameof(timeout), effectiveTimeout,
                 "A host-shell run needs a finite, positive timeout.");
         if (ct.IsCancellationRequested)
-            return ("", StoppedMessage(Stage.Setup, byCaller: true, TimeSpan.Zero, -1), -1);
+            return ("", StoppedMessage(Stage.Setup, byCaller: true, TimeSpan.Zero, -1), -1, false);
 
         // R1-38 (INV-40): the caller's cancellation reaches the command itself — the helper is killed, not left to
         // run on after the caller gave up — just as the timeout does. R1-57: the deadline starts here, before the first
@@ -220,14 +224,15 @@ internal sealed class HostShellOperations
             exitCode = await Within(docker.WaitAsync(id, token), token);
 
             stage = Stage.Output;
-            var (output, error) = await Within(docker.ReadLogsAsync(id, token), token);
-            return (output, error, (int)exitCode);
+            var cap = maxOutputChars is > 0 ? maxOutputChars.Value : Whiskers.Services.Server.HostCommandExecutor.MaxOutputChars;
+            var logs = await Within(docker.ReadLogsAsync(id, cap, token), token);
+            return (logs.Output, logs.Error, (int)exitCode, logs.OutputTruncated);
         }
         catch (Exception) when (deadline.IsCancellationRequested)
         {
             // Stopped by the deadline or by the caller — whatever exception the Docker call surfaced for it (a
             // cancellation, or an I/O error from the aborted connection).
-            return ("", StoppedMessage(stage, ct.IsCancellationRequested, effectiveTimeout, exitCode), -1);
+            return ("", StoppedMessage(stage, ct.IsCancellationRequested, effectiveTimeout, exitCode), -1, false);
         }
         catch (Exception ex) when (stage != Stage.Setup)
         {
@@ -235,7 +240,7 @@ internal sealed class HostShellOperations
             // may have run. It is reported as such, never as a plain failure that reads like "nothing happened".
             _logger.LogWarning("Host shell on {ServerId} failed after the start request: {Error}", serverId,
                 SecretRedactor.Redact(ex.Message));
-            return ("", FailedMessage(stage, exitCode, ex), -1);
+            return ("", FailedMessage(stage, exitCode, ex), -1, false);
         }
         finally
         {

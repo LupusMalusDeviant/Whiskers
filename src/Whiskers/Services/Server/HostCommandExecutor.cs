@@ -31,7 +31,8 @@ public class HostCommandExecutor : IHostCommandExecutor
     // Callers that read a DOCUMENT rather than a log (a scanner report, an inventory) can raise this per
     // call; see IHostCommandExecutor.ExecuteAsync. Silently cutting a document in half is worse than
     // refusing it, so a raised cap that is still hit is reported via CommandResult.OutputTruncated.
-    private const int MaxOutputChars = 1024 * 1024; // ~1 MB per stream
+    // Internal: the mTLS transport (HostShellOperations) keeps to the same default.
+    internal const int MaxOutputChars = 1024 * 1024; // ~1 MB per stream
     private const string TruncationMarker = "… (Ausgabe gekürzt)";
 
     // Directory holding SSH connection-multiplexing control sockets. Reusing a master connection
@@ -78,9 +79,8 @@ public class HostCommandExecutor : IHostCommandExecutor
             // CodeQL #23–#26: the secrets a command names (HostCommandSecrets) travel beside it, never in its text — the
             // local and the SSH transport deliver them here, the mTLS helper container gets them as its environment.
             ConnectionType.Local => await ExecuteLocalAsync(command, effectiveTimeout, ct, maxOutputChars),
-            // The mTLS path reads the output through the Docker API, not through ReadCappedAsync, so the cap
-            // does not apply there — it is neither enforced nor needed, and nothing is truncated.
-            ConnectionType.TCP => await ExecuteViaDockerAsync(server.Id, command, effectiveTimeout, ct),
+            // Its output comes back through the Docker API, under the same cap.
+            ConnectionType.TCP => await ExecuteViaDockerAsync(server.Id, command, effectiveTimeout, ct, maxOutputChars),
             _ when !string.IsNullOrWhiteSpace(server.SshHost)
                 => await ExecuteSshAsync(server, command, effectiveTimeout, ct, maxOutputChars),
             _ => new CommandResult { ExitCode = -1, Error = $"No shell transport for server (ConnectionType={server.ConnectionType}, no SSH host configured)" }
@@ -113,15 +113,19 @@ public class HostCommandExecutor : IHostCommandExecutor
     // mTLS Docker connection. Same host-namespace effect as ExecuteLocalAsync, but remote and
     // without any SSH key.
     private async Task<CommandResult> ExecuteViaDockerAsync(string serverId, string command, TimeSpan timeout,
-        CancellationToken ct)
+        CancellationToken ct, int? maxOutputChars = null)
     {
         _logger.LogDebug("Executing host command on {ServerId} via mTLS Docker (nsenter container): {Command}", serverId, SecretRedactor.Redact(command));
         try
         {
             // R1-38: the caller's token reaches the helper container, which is killed when it fires. R1-57: the timeout
             // covers every Docker step (setup, run, output) and the clean-up has a short budget of its own after it.
-            var (output, error, exitCode) = await _docker.RunHostShellAsync(command, serverId, timeout, ct);
-            return new CommandResult { ExitCode = exitCode, Output = output, Error = error };
+            var (output, error, exitCode, truncated) = await _docker.RunHostShellAsync(command, serverId, timeout, ct, maxOutputChars);
+            if (truncated)
+                _logger.LogWarning(
+                    "Output of a host command on {ServerId} exceeded {Cap} characters and was cut. A caller parsing this " +
+                    "sees a malformed document, not a short one.", serverId, maxOutputChars is > 0 ? maxOutputChars.Value : MaxOutputChars);
+            return new CommandResult { ExitCode = exitCode, Output = output, Error = error, OutputTruncated = truncated };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -398,7 +402,8 @@ public class HostCommandExecutor : IHostCommandExecutor
 
     // Reads a stream but buffers at most `cap` characters; any further output is read and discarded (so the
     // child process never blocks on a full pipe) and a marker is appended. Applies to every caller of
-    // RunProcessAsync (local nsenter + SSH), so firewall/nginx/systemd/etc. are all capped.
+    // RunProcessAsync (local nsenter + SSH) and to the logs of the mTLS helper container (DockerClientHostShell),
+    // so firewall/nginx/systemd/etc. are all capped.
     //
     // Returns WHETHER it cut anything, and that return value is the point: the marker alone is a human
     // courtesy that a parser reads as garbage. The Trivy scanner reported the marker's first byte as a JSON

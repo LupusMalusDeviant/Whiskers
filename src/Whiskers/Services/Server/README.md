@@ -32,8 +32,8 @@ Two things follow from that, both learned the hard way (2026-08-27):
 - **A caller reading a *document* rather than a log can raise the cap for its own call** via the
   `maxOutputChars` parameter. It applies to stdout only; stderr keeps the default, because a raised cap is
   granted for the document a caller wants, not for whatever the command decides to complain about. The cap
-  applies to the `nsenter` and SSH transports; the mTLS/Docker transport reads through the Docker API and is
-  not capped here.
+  applies to all three transports: `nsenter`, SSH and mTLS/Docker, which reads the helper container's logs through
+  the same capped reader.
 
 ## Wiring
 
