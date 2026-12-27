@@ -105,7 +105,8 @@ public sealed class ScriptAutoPatchRunner : IAutoPatchRunner
             // listing would read as "no image is in use" and is no basis to remove anything.
             $"&& echo {InUseMark} && ids=$(docker ps -aq --no-trunc) && [ -n \"$ids\" ] && docker inspect --format '{{{{.Image}}}}' $ids",
             TimeSpan.FromSeconds(30), ct);
-        if (!listing.Success) return [];
+        // A cut listing may lack images that are in use.
+        if (!listing.Success || listing.OutputTruncated) return [];
 
         var lines = (listing.Output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var mark = Array.IndexOf(lines, InUseMark);

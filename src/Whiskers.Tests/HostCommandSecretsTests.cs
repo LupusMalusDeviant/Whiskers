@@ -218,7 +218,7 @@ public sealed class HostCommandSecretsTests
 
         public Task StartAsync(string id, CancellationToken ct) => Task.CompletedTask;
         public Task<long> WaitAsync(string id, CancellationToken ct) => Task.FromResult(0L);
-        public Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct) => Task.FromResult(("", ""));
+        public Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct) => Task.FromResult(new HostShellLogs("", ""));
         public Task KillAsync(string id, CancellationToken ct) => Task.CompletedTask;
         public Task RemoveAsync(string id, CancellationToken ct) => Task.CompletedTask;
         public Task<IReadOnlyList<HostShellHelper>> ListHelpersAsync(string label, CancellationToken ct) =>

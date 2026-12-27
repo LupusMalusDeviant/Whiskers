@@ -95,6 +95,10 @@ public class NginxService : INginxService
         if (!result.Success && !string.IsNullOrEmpty(result.Error))
             _logger.LogWarning("Failed to read nginx site config '{SiteName}' on {ServerId}: {Error}", siteName, serverId, result.Error);
 
+        // The editor saves what it was given: a cut config would replace the complete one.
+        if (result.OutputTruncated)
+            throw new InvalidOperationException($"The config of '{siteName}' is too large to show here (more than about 1 MB).");
+
         return result.Output;
     }
 

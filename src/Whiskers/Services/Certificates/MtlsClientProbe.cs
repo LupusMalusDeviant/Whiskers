@@ -157,6 +157,7 @@ public static partial class MtlsClientProbe
         using var client = configuration.CreateClient();
         using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
         var shell = Whiskers.Services.Docker.Operations.HostShellOperations.ForOneOffClient(client, cache, server.Id);
-        return await shell.RunHostShellAsync(confirmationScript, server.Id, timeout, ct);
+        var (output, error, exitCode, _) = await shell.RunHostShellAsync(confirmationScript, server.Id, timeout, ct);
+        return (output, error, exitCode);
     }
 }

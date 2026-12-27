@@ -27,6 +27,20 @@ public class DatabaseServiceOutputParsingTests
     private static readonly DatabaseCredentials Creds = new() { User = "app", Password = "", Database = "app" };
 
     [Fact]
+    public async Task A_result_that_was_cut_is_an_error_not_a_shorter_answer()
+    {
+        var host = new ScriptedHost(_ => new CommandResult { ExitCode = 0, Output = "id\n1\n2\n… (Ausgabe gekürzt)", OutputTruncated = true });
+
+        var result = await Db(host).ExecuteQueryAsync("c0ffee", "SELECT id FROM t", DatabaseType.MySQL, Creds, "local");
+        var tables = await Db(host).GetTablesAsync("c0ffee", "app", DatabaseType.MySQL, Creds, "local");
+
+        Assert.False(result.Success);
+        Assert.Contains("too large", result.Error);
+        Assert.Empty(result.Rows);
+        Assert.Empty(tables);
+    }
+
+    [Fact]
     public async Task Postgres_table_listing_reports_rows_and_size_in_their_own_fields()
     {
         // psql -t -A prints the selected columns '|'-separated in the order of the query: name, rows, size.

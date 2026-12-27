@@ -391,9 +391,15 @@ internal sealed class FakeDocker : IDockerService
     }
     public Task DisconnectContainerFromNetworkAsync(string networkId, string containerId, string? serverId = null) => throw new NotSupportedException();
     /// <summary>What <see cref="RunHostShellAsync"/> does; unset, it is not supported.</summary>
-    public Func<string, string?, TimeSpan?, CancellationToken, Task<(string Output, string Error, int ExitCode)>>? HostShell { get; set; }
-    public Task<(string Output, string Error, int ExitCode)> RunHostShellAsync(string command, string? serverId = null, TimeSpan? timeout = null, CancellationToken ct = default) =>
-        HostShell is { } run ? run(command, serverId, timeout, ct) : throw new NotSupportedException();
+    public Func<string, string?, TimeSpan?, CancellationToken, Task<(string Output, string Error, int ExitCode, bool OutputTruncated)>>? HostShell { get; set; }
+    /// <summary>The output cap each <see cref="RunHostShellAsync"/> call asked for.</summary>
+    public List<int?> HostShellCaps { get; } = [];
+    public Task<(string Output, string Error, int ExitCode, bool OutputTruncated)> RunHostShellAsync(string command, string? serverId = null,
+        TimeSpan? timeout = null, CancellationToken ct = default, int? maxOutputChars = null)
+    {
+        HostShellCaps.Add(maxOutputChars);
+        return HostShell is { } run ? run(command, serverId, timeout, ct) : throw new NotSupportedException();
+    }
 }
 
 /// <summary>A detector that excludes nothing — for tests about other things. The real one is exercised in
