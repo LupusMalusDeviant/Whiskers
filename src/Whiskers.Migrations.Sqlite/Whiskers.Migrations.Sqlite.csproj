@@ -9,7 +9,7 @@
   <ItemGroup>
     <!-- The SQLite provider these migrations were scaffolded against; brings EF Core Relational
          (MigrationBuilder, ModelSnapshot base types) needed to compile the migration code. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <!-- The provider pulls SQLitePCLRaw 2.1.13 (2.1.x), whose bundled SQLite has a known high-severity flaw
          (GHSA-2m69-gcr7-jv3q); the same 3.x bundle as the app replaces it.
          Keep it at the app's version (Whiskers.csproj). -->

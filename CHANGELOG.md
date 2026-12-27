@@ -50,6 +50,15 @@ All notable changes to Whiskers are documented here. The format follows
 - **Mutations are refused while Whiskers stops.** A UI, MCP or agent mutation asked for after the shutdown has begun
   is refused and recorded (`ShuttingDown`); before, it could still start during the up to 45 s of the stop.
 
+### Security
+
+- **.NET 10.0.16, in the packages and in the image, and YamlDotNet 18.1.2.** ASP.NET Core Identity, Entity Framework
+  Core, the OpenID Connect and Google sign-in packages and `System.Security.Cryptography.Pkcs` move from 10.0.14 to
+  10.0.16, and so does the image's ASP.NET runtime. `Microsoft.Bcl.Cryptography`, which the OpenID Connect packages
+  bring in at 10.0.2, is pinned to 10.0.16. This closes denial-of-service vulnerabilities in ASP.NET Core
+  (CVE-2026-133289, high; CVE-2026-136581, moderate), .NET (CVE-2026-128145, high) and YamlDotNet, which reads compose
+  files (CVE-2026-142212, high). The SDK stays at 10.0.403; lock files refreshed.
+
 ## [1.0.0] — 2026-11-20
 
 v1.0.0 and v1.0.1 were published on 2026-11-14/16 and withdrawn on 2026-11-16; their content ships with this
