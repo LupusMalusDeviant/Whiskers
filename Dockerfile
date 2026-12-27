@@ -8,7 +8,7 @@
 # The docker CLI only (a static binary): the local web terminal's `docker exec` (TerminalLaunch.Local). Whiskers talks
 # to the Docker API itself (Docker.DotNet) and runs `docker compose` on the managed host (nsenter / SSH), so the image
 # carries no daemon, containerd or runc.
-FROM docker:29.9.3-cli@sha256:4d742ab934c2149b628bf26369ac3ec51cb91e2e28fe6722a0e86a6d6efc4bd5 AS docker-cli
+FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
 # The SDK is the exact version of global.json (BuildReproducibilityTests): the SDK adds its own framework packages to
 # packages.lock.json, so a different SDK patch would not restore the lock files in locked mode. Move both together.
