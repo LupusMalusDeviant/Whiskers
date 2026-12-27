@@ -36,7 +36,16 @@ public class CveTools
             var sum = store.SummarizeServer(s.Id);
             if (sum.TotalCount == 0)
             {
-                sb.AppendLine($"  - {s.Name} ({s.Id}): no findings");
+                // Zero findings is only good news when every target was scanned.
+                var verdict = sum switch
+                {
+                    { TargetCount: 0 } => "unknown — no scan results",
+                    { FailedTargetCount: 0 } => "no findings",
+                    _ when sum.FailedTargetCount == sum.TargetCount =>
+                        $"unknown — the last scan of all {sum.TargetCount} target(s) failed",
+                    _ => $"unknown — the last scan of {sum.FailedTargetCount} of {sum.TargetCount} target(s) failed, nothing found in the others"
+                };
+                sb.AppendLine($"  - {s.Name} ({s.Id}): {verdict}");
                 continue;
             }
             sb.AppendLine(

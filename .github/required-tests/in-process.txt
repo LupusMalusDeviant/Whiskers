@@ -420,6 +420,12 @@
 2 Whiskers.Tests.OnboardingRunsTests
 4 Whiskers.Tests.ControlPlaneOnboardMcpTests
 
+# A failed or missing CVE scan never reads as "No findings", on the page and over MCP.
+5 Whiskers.Tests.ComponentTests.CveFailedScanCardTests
+
+# Tool groups follow the language of the interface, also on an install that stored the German names.
+8 Whiskers.Tests.McpToolCategoryTextTests
+
 # BEGIN release-gate (generated)
 # Rendered by ReleaseGateTests from docs/v1/SECURITY_INVARIANTS.md, docs/v1/RELEASE_GATE.md and docs/v1/CLAIMS.md
 # (contract 0008, R8; contract 0011): one entry per test method named by a ✅ invariant, an accepted exception or a

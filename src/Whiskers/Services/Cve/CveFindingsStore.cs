@@ -144,7 +144,9 @@ public class CveFindingsStore : ICveFindingsStore
             ContainerName = result.ContainerName,
             TotalCount = result.Findings.Count,
             LastScannedAt = result.ScannedAt,
-            Error = result.Error
+            Error = result.Error,
+            TargetCount = 1,
+            FailedTargetCount = string.IsNullOrWhiteSpace(result.Error) ? 0 : 1
         };
         foreach (var f in result.Findings)
         {
@@ -220,6 +222,8 @@ public class CveFindingsStore : ICveFindingsStore
         var s = new CveSummary { ServerId = serverId, Source = CveSource.Os };
         foreach (var r in GetForServer(serverId))
         {
+            s.TargetCount++;
+            if (!string.IsNullOrWhiteSpace(r.Error)) s.FailedTargetCount++;
             s.TotalCount += r.Findings.Count;
             foreach (var f in r.Findings)
             {

@@ -2966,6 +2966,12 @@ Dies ERSETZT ALLE aktuellen Daten (Datenbank, Konfiguration, Schlüssel), erstel
   <data name="Cves_Card_NoFindings" xml:space="preserve">
     <value>Keine Findings</value>
   </data>
+  <data name="Cves_Card_NoResults" xml:space="preserve">
+    <value>Keine Scan-Ergebnisse</value>
+  </data>
+  <data name="Cves_Card_ScanFailed" xml:space="preserve">
+    <value>Scan fehlgeschlagen: {0} von {1} Zielen</value>
+  </data>
   <data name="Cves_Chip_Fixable" xml:space="preserve">
     <value>fixbar</value>
   </data>
@@ -3082,6 +3088,18 @@ Dies ERSETZT ALLE aktuellen Daten (Datenbank, Konfiguration, Schlüssel), erstel
   </data>
   <data name="Cves_Tooltip_Verified" xml:space="preserve">
     <value>Installierte Paketversion gematcht</value>
+  </data>
+  <data name="McpToolCategory_Database" xml:space="preserve">
+    <value>Datenbank</value>
+  </data>
+  <data name="McpToolCategory_Network" xml:space="preserve">
+    <value>Netzwerk</value>
+  </data>
+  <data name="McpToolCategory_Notifications" xml:space="preserve">
+    <value>Benachrichtigungen</value>
+  </data>
+  <data name="McpToolCategory_VolumeBackups" xml:space="preserve">
+    <value>Volume-Backups</value>
   </data>
   <data name="Error_PageTitle" xml:space="preserve">
     <value>Fehler</value>

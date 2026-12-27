@@ -70,11 +70,17 @@
                         <MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" />
                         <MudText Typo="Typo.subtitle2">@srv.Name</MudText>
                     </MudStack>
-                    @if (sum.TotalCount == 0)
+                    @* "No findings" is a verdict on the whole server, so it needs a scan of every target that worked: without
+                       one the card says that nothing is known, or how many targets failed. *@
+                    @if (sum.TargetCount == 0)
+                    {
+                        <MudText Typo="Typo.body2" Style="color:#888;" Class="mt-1">@L["Cves_Card_NoResults"]</MudText>
+                    }
+                    else if (sum.TotalCount == 0 && sum.FailedTargetCount == 0)
                     {
                         <MudText Typo="Typo.body2" Style="color:#888;" Class="mt-1">@L["Cves_Card_NoFindings"]</MudText>
                     }
-                    else
+                    else if (sum.TotalCount > 0)
                     {
                         <MudStack Row="true" Spacing="1" Class="mt-2" Wrap="Wrap.Wrap">
                             @if (sum.CriticalCount > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Error">C: @sum.CriticalCount</MudChip> }
@@ -82,6 +88,21 @@
                             @if (sum.MediumCount > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">M: @sum.MediumCount</MudChip> }
                             @if (sum.LowCount > 0) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">L: @sum.LowCount</MudChip> }
                         </MudStack>
+                    }
+                    @if (sum.FailedTargetCount > 0)
+                    {
+                        <MudTooltip>
+                            <ChildContent>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="mt-2"
+                                         Icon="@Icons.Material.Filled.ErrorOutline">@L["Cves_Card_ScanFailed", sum.FailedTargetCount, sum.TargetCount]</MudChip>
+                            </ChildContent>
+                            <TooltipContent>
+                                @foreach (var line in FailedTargetLines(srv.Id))
+                                {
+                                    <div style="text-align:left;">@line</div>
+                                }
+                            </TooltipContent>
+                        </MudTooltip>
                     }
                 </MudPaper>
             </MudItem>
@@ -352,6 +373,17 @@
 
     private static string? TruncateTitle(string? title) =>
         title is null ? null : (title.Length <= 80 ? title : title[..80] + "…");
+
+    private const int MaxFailedTargetLines = 5;
+
+    /// <summary>The failed targets of a server with their errors, for the tooltip of its card.</summary>
+    private IEnumerable<string> FailedTargetLines(string serverId)
+    {
+        var failed = CveMetrics.FailedTargets(Store.GetForServer(serverId));
+        foreach (var f in failed.Take(MaxFailedTargetLines))
+            yield return $"{(f.Target == CveMetrics.HostOs ? L["Cves_Expanded_Os"].Value : f.Target)}: {TruncateTitle(Whiskers.Utils.SinkRedaction.Text(f.Error))}";
+        if (failed.Count > MaxFailedTargetLines) yield return $"+{failed.Count - MaxFailedTargetLines}";
+    }
 
     private static Color SeverityColor(CveSeverity s) => s switch
     {

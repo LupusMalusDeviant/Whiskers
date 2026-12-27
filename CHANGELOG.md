@@ -16,6 +16,14 @@ All notable changes to Whiskers are documented here. The format follows
 - **The handbook shows the current interface.** The five screenshots under `/help` still showed the interface from
   before the rename to Whiskers. They are new, in English and taken from a demo installation with demo servers and
   containers.
+- **The CVE monitor no longer shows a failed scan as "No findings".** The server card on `/cves` looked only at the
+  number of findings, so a server whose every scan had failed read like a clean one, and so did a server that was never
+  scanned. "No findings" now needs a successful scan of every target. Otherwise the card says "Scan failed: 2 of 5
+  targets", with the targets and their errors in the tooltip, or "No scan results". `get_cve_summary` makes the same
+  distinction in its line per server.
+- **Tool groups are in English in the English interface.** On the Guardrails and MCP permissions pages, four groups had
+  German names. They are now Database, Network and Notifications, and "Überwachung" is part of Monitoring in both
+  languages. The German interface keeps the other German names. Existing installations need no change.
 
 ### Changed
 
