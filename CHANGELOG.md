@@ -24,6 +24,11 @@ All notable changes to Whiskers are documented here. The format follows
 - **Tool groups are in English in the English interface.** On the Guardrails and MCP permissions pages, four groups had
   German names. They are now Database, Network and Notifications, and "Überwachung" is part of Monitoring in both
   languages. The German interface keeps the other German names. Existing installations need no change.
+- **Local keys and settings stay out of images you build yourself.** `.dockerignore` excluded only `.env` files, and
+  only in the top folder. A private key, a certificate or a data folder below `src/Whiskers/` was copied into the build,
+  and JSON files such as `appsettings.*.local.json` even into the finished image. The build now receives only the kinds of
+  files it needs, whatever else lies in the folder. The published images are built from a clean checkout and were not
+  affected.
 - **A command with a lot of output can no longer exhaust the memory of Whiskers on an mTLS server.** Local and SSH
   commands kept at most about one million characters per stream, but over the mTLS Docker connection the whole output
   was collected first. All three ways now share the same limit, and a cut output is marked as cut there too. A caller

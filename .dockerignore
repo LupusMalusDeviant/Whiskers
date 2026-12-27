@@ -1,13 +1,33 @@
-**/bin/
-**/obj/
-**/.vs/
-*.md
-.git/
-.gitignore
-.claude/
+# An allowlist: the build context holds only what the Dockerfile needs. A working copy may also hold keys, certificates,
+# local settings or a data folder, under any name. `COPY src/Whiskers/` would take them into the build, and the publish
+# puts every JSON file it finds there into the image.
+# The last matching line decides. Every line names files, never a folder: after a "!" line, Docker ignores a line such as
+# "**/obj/" for the files in that folder.
+# A new kind of source file needs its line here; SelfReportClaimTests fails for a tracked source file that is left out.
+**
 
-# Keep secrets out of the build context so a COPY can never bake them into an image layer.
-# The .env.example template carries no secrets and is re-included for reference.
-.env
-.env.*
-!.env.example
+!Directory.Build.props
+!entrypoint.sh
+!deploy/keys/*.asc
+
+!src/Whiskers*/*.csproj
+!src/Whiskers*/packages.lock.json
+!src/Whiskers*/**/*.cs
+!src/Whiskers/**/*.razor
+!src/Whiskers/**/*.razor.css
+!src/Whiskers/**/*.razor.js
+!src/Whiskers/**/*.resx
+!src/Whiskers/Services/**/*.sh
+!src/Whiskers/appsettings.json
+!src/Whiskers/appsettings.Development.json
+
+!src/Whiskers/wwwroot/**/*.css
+!src/Whiskers/wwwroot/**/*.ico
+!src/Whiskers/wwwroot/**/*.js
+!src/Whiskers/wwwroot/**/*.md
+!src/Whiskers/wwwroot/**/*.png
+!src/Whiskers/wwwroot/manifest.json
+
+src/Whiskers.Tests/**
+**/bin/**
+**/obj/**
