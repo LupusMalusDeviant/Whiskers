@@ -1,5 +1,7 @@
+using System.IO.Pipelines;
 using Docker.DotNet;
 using Docker.DotNet.Models;
+using Whiskers.Services.Server;
 
 namespace Whiskers.Services.Docker.Operations;
 
@@ -16,13 +18,18 @@ internal interface IHostShellDocker
     Task StartAsync(string id, CancellationToken ct);
     /// <summary>Waits for the helper to exit; returns its exit code.</summary>
     Task<long> WaitAsync(string id, CancellationToken ct);
-    Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct);
+    /// <summary>The helper's output, at most <paramref name="maxOutputChars"/> characters of standard output and the
+    /// default cap of standard error in memory, however much the command wrote.</summary>
+    Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct);
     Task KillAsync(string id, CancellationToken ct);
     /// <summary>Force-removes the helper (killing it if it runs). A helper that is already gone counts as removed.</summary>
     Task RemoveAsync(string id, CancellationToken ct);
     /// <summary>Every helper carrying <paramref name="label"/>=1, running or not.</summary>
     Task<IReadOnlyList<HostShellHelper>> ListHelpersAsync(string label, CancellationToken ct);
 }
+
+/// <summary>What the helper wrote. <paramref name="OutputTruncated"/>: standard output went past the cap and was cut.</summary>
+internal sealed record HostShellLogs(string Output, string Error, bool OutputTruncated = false);
 
 /// <summary>A helper container as the sweep sees it: when it was created, whether it still runs, and its labels.</summary>
 internal sealed record HostShellHelper(string Id, DateTime Created, bool Running, IReadOnlyDictionary<string, string> Labels);
@@ -56,16 +63,52 @@ internal sealed class DockerClientHostShell(DockerClient client) : IHostShellDoc
     public async Task<long> WaitAsync(string id, CancellationToken ct) =>
         (await client.Containers.WaitContainerAsync(id, ct)).StatusCode;
 
-    public async Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct)
+    public async Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct)
     {
         using var mux = await client.Containers.GetContainerLogsAsync(id, false,
             new ContainerLogsParameters { ShowStdout = true, ShowStderr = true }, ct);
-        var stdout = new MemoryStream();
-        var stderr = new MemoryStream();
-        await mux.CopyOutputToAsync(Stream.Null, stdout, stderr, ct);
-        stdout.Position = 0;
-        stderr.Position = 0;
-        return (await new StreamReader(stdout).ReadToEndAsync(ct), await new StreamReader(stderr).ReadToEndAsync(ct));
+        return await ReadCappedAsync(mux, maxOutputChars, ct);
+    }
+
+    /// <summary>Splits the log stream into its two outputs and reads both through the same capped reader as the local and
+    /// the SSH transport (<see cref="HostCommandExecutor.ReadCappedAsync"/>). The pipes hold a few buffers each and make
+    /// the download wait for the reader, so what is beyond the cap is dropped as it arrives, never collected.</summary>
+    internal static async Task<HostShellLogs> ReadCappedAsync(MultiplexedStream mux, int maxOutputChars, CancellationToken ct)
+    {
+        var stdout = new Pipe();
+        var stderr = new Pipe();
+        var copy = CopyAsync();
+        var output = ReadAsync(stdout.Reader, maxOutputChars);
+        var error = ReadAsync(stderr.Reader, HostCommandExecutor.MaxOutputChars);
+        await Task.WhenAll(copy, output, error);
+        return new HostShellLogs((await output).Text, (await error).Text, (await output).Truncated);
+
+        async Task CopyAsync()
+        {
+            Exception? failure = null;
+            try
+            {
+                await mux.CopyOutputToAsync(Stream.Null, stdout.Writer.AsStream(leaveOpen: true),
+                    stderr.Writer.AsStream(leaveOpen: true), ct);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                throw;
+            }
+            finally
+            {
+                // A broken download reaches the readers as its error, never as the end of the output.
+                await stdout.Writer.CompleteAsync(failure);
+                await stderr.Writer.CompleteAsync(failure);
+            }
+        }
+
+        async Task<(string Text, bool Truncated)> ReadAsync(PipeReader pipe, int cap)
+        {
+            using var reader = new StreamReader(pipe.AsStream());
+            return await HostCommandExecutor.ReadCappedAsync(reader, cap, ct);
+        }
     }
 
     public Task KillAsync(string id, CancellationToken ct) =>

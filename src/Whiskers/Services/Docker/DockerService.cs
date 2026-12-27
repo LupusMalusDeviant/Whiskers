@@ -169,9 +169,9 @@ public class DockerService : IDockerService
 
     // === Host shell ===
 
-    public Task<(string Output, string Error, int ExitCode)> RunHostShellAsync(string command, string? serverId = null, TimeSpan? timeout = null,
-        CancellationToken ct = default)
-        => _hostShell.RunHostShellAsync(command, serverId, timeout, ct);
+    public Task<(string Output, string Error, int ExitCode, bool OutputTruncated)> RunHostShellAsync(string command, string? serverId = null,
+        TimeSpan? timeout = null, CancellationToken ct = default, int? maxOutputChars = null)
+        => _hostShell.RunHostShellAsync(command, serverId, timeout, ct, maxOutputChars);
 
     // === System info ===
 

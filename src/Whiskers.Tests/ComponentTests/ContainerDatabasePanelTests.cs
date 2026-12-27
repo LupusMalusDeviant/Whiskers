@@ -152,16 +152,35 @@ public class ContainerDatabasePanelTests : BunitContext, IAsyncLifetime
     private sealed class SecretsRecordingHost : IHostCommandExecutor
     {
         public List<(string Command, IReadOnlyList<KeyValuePair<string, string>> Secrets)> Calls { get; } = [];
+        public CommandResult Answer { get; set; } = new() { ExitCode = 0, Output = "" };
 
         public Task<CommandResult> ExecuteAsync(string serverId, string command, TimeSpan? timeout = null,
             CancellationToken ct = default, int? maxOutputChars = null)
         {
             Calls.Add((command, Whiskers.Services.Server.HostCommandSecrets.Current.ToList()));
-            return Task.FromResult(new CommandResult { ExitCode = 0, Output = "" });
+            return Task.FromResult(Answer);
         }
 
         public Task<CommandResult> ExecuteMutationAsync(string serverId, string command, TimeSpan? timeout = null,
             CancellationToken ct = default, int? maxOutputChars = null) => ExecuteAsync(serverId, command, timeout, ct, maxOutputChars);
+    }
+
+    [Theory]
+    [InlineData("RunMigration")]
+    [InlineData("RollbackMigration")]
+    public async Task A_migration_whose_output_was_cut_is_not_shown_as_a_success(string flow)
+    {
+        // The commands end in "|| echo 'NO_ARTISAN'": a failure has exit code 0 and stands at the end of the output.
+        Services.AddSingleton(ConfirmingDialogs.Create());
+        _host.Answer = new CommandResult { ExitCode = 0, Output = "migrating …", OutputTruncated = true };
+        var state = new ContainerDatabaseState();
+        var panel = RenderPanel(AppRole.Admin, state);
+        await panel.InvokeAsync(panel.Instance.EnsureLoadedAsync);
+
+        await InvokePrivate(panel, flow);
+
+        Assert.Single(_host.Calls);
+        Assert.False(state.MigrationSuccess);
     }
 
     [Fact]

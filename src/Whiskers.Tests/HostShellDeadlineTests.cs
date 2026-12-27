@@ -36,7 +36,7 @@ public sealed class HostShellDeadlineTests
         new(_ => Task.FromResult<IHostShellDocker>(_docker), new MemoryCache(new MemoryCacheOptions()), Cleanup,
             backgroundCleanup ?? TimeSpan.FromSeconds(10));
 
-    private async Task<((string Output, string Error, int ExitCode) Result, TimeSpan Took)> Run(
+    private async Task<((string Output, string Error, int ExitCode, bool OutputTruncated) Result, TimeSpan Took)> Run(
         HostShellOperations? shell = null, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         var watch = Stopwatch.StartNew();
@@ -466,11 +466,11 @@ public sealed class HostShellDeadlineTests
         var docker = new global::Whiskers.Tests.FakeDocker();
         var executor = new HostCommandExecutor(new FakeServerConfig(server), docker, NullLogger<HostCommandExecutor>.Instance);
 
-        docker.HostShell = (_, _, _, _) => Task.FromResult(("out", "err", 7));
+        docker.HostShell = (_, _, _, _) => Task.FromResult(("out", "err", 7, false));
         var ran = await executor.ExecuteAsync("edge", "true");
-        Assert.Equal((7, "out", "err"), (ran.ExitCode, ran.Output, ran.Error));
+        Assert.Equal((7, "out", "err", false), (ran.ExitCode, ran.Output, ran.Error, ran.OutputTruncated));
 
-        docker.HostShell = (_, _, _, _) => Task.FromResult(("", "Command timed out after 1s — its effect is unknown", -1));
+        docker.HostShell = (_, _, _, _) => Task.FromResult(("", "Command timed out after 1s — its effect is unknown", -1, false));
         var stopped = await executor.ExecuteAsync("edge", "true");
         Assert.Equal((-1, "Command timed out after 1s — its effect is unknown"), (stopped.ExitCode, stopped.Error));
 
@@ -738,7 +738,7 @@ public sealed class HostShellDeadlineTests
         public Task<string> CreateAsync(CreateContainerParameters parameters, CancellationToken ct) => inner.CreateAsync(parameters, ct);
         public Task StartAsync(string id, CancellationToken ct) => inner.StartAsync(id, ct);
         public Task<long> WaitAsync(string id, CancellationToken ct) => inner.WaitAsync(id, ct);
-        public Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct) => inner.ReadLogsAsync(id, ct);
+        public Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct) => inner.ReadLogsAsync(id, maxOutputChars, ct);
         public Task KillAsync(string id, CancellationToken ct) => new TaskCompletionSource().Task;
         public Task RemoveAsync(string id, CancellationToken ct) => new TaskCompletionSource().Task;
         public Task<IReadOnlyList<HostShellHelper>> ListHelpersAsync(string label, CancellationToken ct) => inner.ListHelpersAsync(label, ct);
@@ -753,7 +753,7 @@ public sealed class HostShellDeadlineTests
         public Task<string> CreateAsync(CreateContainerParameters parameters, CancellationToken ct) => inner.CreateAsync(parameters, ct);
         public Task StartAsync(string id, CancellationToken ct) => inner.StartAsync(id, ct);
         public Task<long> WaitAsync(string id, CancellationToken ct) => inner.WaitAsync(id, ct);
-        public Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct) => inner.ReadLogsAsync(id, ct);
+        public Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct) => inner.ReadLogsAsync(id, maxOutputChars, ct);
         public Task KillAsync(string id, CancellationToken ct) => throw new ObjectDisposedException("DockerClient");
         public Task RemoveAsync(string id, CancellationToken ct) => throw new ObjectDisposedException("DockerClient");
         public Task<IReadOnlyList<HostShellHelper>> ListHelpersAsync(string label, CancellationToken ct) => inner.ListHelpersAsync(label, ct);
@@ -852,7 +852,7 @@ public sealed class HostShellDeadlineTests
             return ExitCode;
         }
 
-        public async Task<(string Output, string Error)> ReadLogsAsync(string id, CancellationToken ct) { await Step("logs"); return ("hello\n", ""); }
+        public async Task<HostShellLogs> ReadLogsAsync(string id, int maxOutputChars, CancellationToken ct) { await Step("logs"); return new HostShellLogs("hello\n", ""); }
 
         /// <summary>Kill and remove throw when their token has already fired, before doing anything.</summary>
         public bool CleanupHonoursTokens { get; set; }
