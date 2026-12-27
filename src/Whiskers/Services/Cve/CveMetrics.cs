@@ -53,6 +53,9 @@ public sealed record CveFleetMetrics(
 /// </summary>
 public static class CveMetrics
 {
+    /// <summary>How the host's own packages are named among the targets; no container can have this name.</summary>
+    public const string HostOs = "host OS";
+
     /// <summary>
     /// How far past its interval a target's data may fall before it counts as stale.
     ///
@@ -80,7 +83,7 @@ public static class CveMetrics
             .Where(r => nowUtc - r.ScannedAt > staleAfter)
             .Select(r => new CveStaleTarget(
                 r.ServerId,
-                r.Source == CveSource.Os ? "host OS" : r.ContainerName ?? r.ContainerId ?? "(unnamed)",
+                r.Source == CveSource.Os ? HostOs : r.ContainerName ?? r.ContainerId ?? "(unnamed)",
                 Age(r, nowUtc)))
             .OrderByDescending(t => t.Age)
             .ToList();
@@ -100,7 +103,7 @@ public static class CveMetrics
             .Where(r => !string.IsNullOrWhiteSpace(r.Error))
             .Select(r => new CveFailedTarget(
                 r.ServerId,
-                r.Source == CveSource.Os ? "host OS" : r.ContainerName ?? r.ContainerId ?? "(unnamed)",
+                r.Source == CveSource.Os ? HostOs : r.ContainerName ?? r.ContainerId ?? "(unnamed)",
                 r.Error!,
                 r.Findings.Count))
             .OrderBy(t => t.ServerId, StringComparer.Ordinal)

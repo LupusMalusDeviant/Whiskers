@@ -43,7 +43,7 @@ public class CveTools
                     { FailedTargetCount: 0 } => "no findings",
                     _ when sum.FailedTargetCount == sum.TargetCount =>
                         $"unknown — the last scan of all {sum.TargetCount} target(s) failed",
-                    _ => $"no findings, but the last scan of {sum.FailedTargetCount} of {sum.TargetCount} target(s) failed"
+                    _ => $"unknown — the last scan of {sum.FailedTargetCount} of {sum.TargetCount} target(s) failed, nothing found in the others"
                 };
                 sb.AppendLine($"  - {s.Name} ({s.Id}): {verdict}");
                 continue;

@@ -107,15 +107,15 @@ public class CveFailedScanCardTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public void A_partly_failed_scan_without_findings_names_the_failed_part()
+    public void A_partly_failed_scan_without_findings_is_not_a_clean_server()
     {
         Scanned("web");
         Scanned("api", error: "trivy exit 2");
 
         var card = Card();
-        Assert.Contains(NoFindings, card);
+        Assert.DoesNotContain(NoFindings, card);
         Assert.Contains("Scan failed: 1 of 2 targets", card);
-        Assert.Equal("- Edge (edge): no findings, but the last scan of 1 of 2 target(s) failed", McpLine());
+        Assert.Equal("- Edge (edge): unknown — the last scan of 1 of 2 target(s) failed, nothing found in the others", McpLine());
     }
 
     [Fact]

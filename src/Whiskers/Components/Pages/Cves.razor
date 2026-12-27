@@ -70,20 +70,17 @@
                         <MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" />
                         <MudText Typo="Typo.subtitle2">@srv.Name</MudText>
                     </MudStack>
-                    @* "No findings" is a verdict, so it needs a scan that worked: without one the card says that nothing
-                       is known, and failed targets are named next to whatever the others found. *@
+                    @* "No findings" is a verdict on the whole server, so it needs a scan of every target that worked: without
+                       one the card says that nothing is known, or how many targets failed. *@
                     @if (sum.TargetCount == 0)
                     {
                         <MudText Typo="Typo.body2" Style="color:#888;" Class="mt-1">@L["Cves_Card_NoResults"]</MudText>
                     }
-                    else if (sum.TotalCount == 0)
+                    else if (sum.TotalCount == 0 && sum.FailedTargetCount == 0)
                     {
-                        @if (sum.FailedTargetCount < sum.TargetCount)
-                        {
-                            <MudText Typo="Typo.body2" Style="color:#888;" Class="mt-1">@L["Cves_Card_NoFindings"]</MudText>
-                        }
+                        <MudText Typo="Typo.body2" Style="color:#888;" Class="mt-1">@L["Cves_Card_NoFindings"]</MudText>
                     }
-                    else
+                    else if (sum.TotalCount > 0)
                     {
                         <MudStack Row="true" Spacing="1" Class="mt-2" Wrap="Wrap.Wrap">
                             @if (sum.CriticalCount > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Error">C: @sum.CriticalCount</MudChip> }
@@ -384,7 +381,7 @@
     {
         var failed = CveMetrics.FailedTargets(Store.GetForServer(serverId));
         foreach (var f in failed.Take(MaxFailedTargetLines))
-            yield return $"{f.Target}: {TruncateTitle(Whiskers.Utils.SinkRedaction.Text(f.Error))}";
+            yield return $"{(f.Target == CveMetrics.HostOs ? L["Cves_Expanded_Os"].Value : f.Target)}: {TruncateTitle(Whiskers.Utils.SinkRedaction.Text(f.Error))}";
         if (failed.Count > MaxFailedTargetLines) yield return $"+{failed.Count - MaxFailedTargetLines}";
     }
 
