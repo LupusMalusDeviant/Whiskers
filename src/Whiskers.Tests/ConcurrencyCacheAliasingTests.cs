@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -123,6 +124,43 @@ public class ConcurrencyCacheAliasingTests
 
         await Task.WhenAll(tasks); // pre-fix: unlocked reads threw InvalidOperationException mid-mutation
         _ = svc.ListSecrets();     // still usable afterwards
+    }
+
+    // The race above also passes without the lock: the writers publish a new list instead of changing the live one. So the
+    // lock has a test of its own.
+    [Theory]
+    [InlineData(nameof(VaultService.ListSecrets))]
+    [InlineData(nameof(VaultService.GetExpiringSecrets))]
+    [InlineData(nameof(VaultService.GetSecret))]
+    public async Task VaultService_read_waits_while_a_writer_holds_the_lock(string read)
+    {
+        var svc = NewVault();
+        await svc.InitializeAsync();
+        await svc.SetSecretAsync("api", "s3cr3t");
+        var writerLock = (SemaphoreSlim)typeof(VaultService)
+            .GetField("_lock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(svc)!;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task reader;
+
+        await writerLock.WaitAsync();
+        try
+        {
+            reader = Task.Factory.StartNew(() =>
+            {
+                started.SetResult();
+                _ = read switch
+                {
+                    nameof(VaultService.ListSecrets) => svc.ListSecrets(),
+                    nameof(VaultService.GetExpiringSecrets) => svc.GetExpiringSecrets(),
+                    _ => (object?)svc.GetSecret("api"),
+                };
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            await started.Task;
+            Assert.NotSame(reader, await Task.WhenAny(reader, Task.Delay(250)));
+        }
+        finally { writerLock.Release(); }
+
+        await reader.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     // ---------------------------------------------------------------- NIED-14: ServerConfigService
